@@ -57,6 +57,10 @@ def _norm_pins(circ):
         pins.append({"label": label, "dir": "output" if kind == "output" else "input",
                      "x": x, "y": y, "facing": facing, "width": int(p.get("width", 1)),
                      "initial": p.get("initial")})
+    labels = [p["label"] for p in pins]
+    dup = sorted({x for x in labels if labels.count(x) > 1})
+    if dup:
+        raise BuildError(f"重复的引脚名: {dup}；同名 Pin 会让子电路端口无法区分")
     return pins
 
 
@@ -182,8 +186,16 @@ def build(spec, write=True):
             comp["_child_pins"] = pin_sets.get(t, [])
             comps.append(comp)
 
+        ids = [c["id"] for c in comps]
+        dup_ids = sorted({x for x in ids if ids.count(x) > 1})
+        if dup_ids:
+            raise BuildError(f"重复的元件 id: {dup_ids}")
         by_id = {c["id"]: c for c in comps}
         nets = circ.get("nets", [])
+        net_names = [str(n.get("name")) for n in nets if n.get("name") is not None]
+        dup_nets = sorted({x for x in net_names if net_names.count(x) > 1})
+        if dup_nets:
+            raise BuildError(f"重复的网络名: {dup_nets}；同名网络会被当成同一根线")
 
         # 多驱动先报：同一网络只能有一个输出，否则 Logisim 直接显示 E
         pin_dirs = {p["label"]: p["dir"] for p in pins}

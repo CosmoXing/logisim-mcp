@@ -168,17 +168,14 @@ def auto_layout(pins, circuit, options=None, current_ports=None):
         if ports:
             min_x, max_x = min(xs), max(xs)
             min_y, max_y = min(ys), max(ys)
-            dx = margin_x - min_x
-            dy = margin_top - min_y
-            for p in ports:
-                p["x"] += dx
-                p["y"] += dy
-            # 端口已整体平移 dx/dy，框体必须按平移后的极值算，
-            # 否则负坐标/大幅偏移的现有外观会把端口画到框外。
-            width = max(min_width, _ceil_grid(max_x + dx, grid))
-            height = _ceil_grid(max_y + dy + margin_bottom + plate_h, grid)
+            # preserve 模式必须保持端口绝对坐标不变（父电路导线按旧坐标连接）。
+            # 只把框体扩展到端口外侧，不能再平移端口。
+            box_x = min_x - margin_x
+            box_y = min_y - margin_top
+            width = max(min_width, _ceil_grid(max_x + margin_x - box_x, grid))
+            height = _ceil_grid(max_y + margin_bottom + plate_h - box_y, grid)
             layout["strict_ports"] = False
-            return _spec(circuit, layout, 0, 0, width, height, ports, pins)
+            return _spec(circuit, layout, box_x, box_y, width, height, ports, pins)
     rows = max(len(left), len(right), 1)
     show_width = label_opt.get("show_width", True)
     template = label_opt.get("template", "{label}[{width}]")
@@ -210,6 +207,9 @@ def auto_layout(pins, circuit, options=None, current_ports=None):
 
     place(left, "left")
     place(right, "right")
+    # 没有可保留的现有端口时只能均匀重排，必须让调用方把它当作“移动了端口”，
+    # 从而返回父电路 impact，而不是误报“已保留”。
+    layout["preserve_port_positions"] = False
     return _spec(circuit, layout, 0, 0, width, height, ports, pins)
 
 

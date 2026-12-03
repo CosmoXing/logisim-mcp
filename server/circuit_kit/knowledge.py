@@ -84,6 +84,10 @@ def _merge_seed(data):
         if isinstance(item, dict) and item.get("id") not in have:
             data.setdefault("pitfalls", []).append(copy.deepcopy(item))
             changed = True
+    seed_ver = seed.get("version")
+    if isinstance(seed_ver, int) and data.get("version", 0) < seed_ver:
+        data["version"] = seed_ver
+        changed = True
     geo = data.setdefault("geometry", {})
     for key, value in (seed.get("geometry") or {}).items():
         # 几何以随包种子为准：旧副本里的错误坐标不应盖住新的实测值

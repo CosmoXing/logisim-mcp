@@ -627,7 +627,7 @@ public final class LogisimAdapter {
     List<Instance> matches = new ArrayList<>();
     for (AppearanceSvgReader.PinInfo info : pinInfos) {
       Instance inst = info.getPinInstance();
-      if (label != null && !label.equals(labelOf(inst))) continue;
+      if (label != null && !label.isBlank() && !label.equals(labelOf(inst))) continue;
       if (pinAt != null && !pinAt.isBlank()) {
         Location loc = inst.getLocation();
         if (!pinAt.equals(loc.getX() + "," + loc.getY())) continue;

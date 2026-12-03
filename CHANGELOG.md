@@ -1,5 +1,23 @@
 # 更新记录
 
+## 1.3.0 — 全量修复：2.7.1/2.15 几何与仿真、外观保端口、发布检查
+
+- `circ271` 门几何按版本与 `size` 重建：2.15/2.16 的 AND/OR `-30`、XOR `-40`、
+  NOT `-20`；2.7.1 按 `size` 推导（NAND/NOR/XOR +10、XNOR +20）；纵向按 10px 网格、
+  偶数输入跳过 0。`circ271_ports` 不再给出错误端口，`circ271_check` 不再把合法
+  门输入引线误报为「导线穿元件体」。
+- `circ271_sim`：纯组合电路（`cycles=0`）不再强制要求时钟；MUX 支持 `en=0` 禁用；
+  Splitter 省略 `incoming`/`fanout`/`bitN` 时按实测默认值推导；未收敛时显式报错。
+- `circ_appearance auto` 的 `preserve_port_positions=true` 现在真正保持端口绝对坐标，
+  只扩展框体；无法保留时回退均匀排布并返回父电路 `impact`。
+- 修复 `circ_build verify` 绕过 >16 输入保护、`circ_sim` 拼错输入名静默按 0、
+  5.0 Decoder 忽略 `disabled`、`circuit_build` 真值表失败仍报成功、缺 toolbar。
+- `circ_appearance preview` 先校验 spec；XML `reset` 落盘前备份。
+- 发布：分发包排除 `runtime/`（含本机构建元数据与用户经验库）；`check_release`
+  扫描 zip 内容中的本机路径；`install.py --dry-run` 不再删除已安装目录；
+  CHANGELOG 版本号与 `plugin.json` 对齐。
+- 运行时经验库会同步随包种子的 `version`；MCP 退出时回收 Java 桥/Logisim 子进程。
+
 ## 未发布 — Logisim-evolution 4.1.0 适配
 
 - 不新增第二个 MCP 入口：仍然是 `logisim`，用 `LOGISIM_PROFILE=4.1` +
@@ -248,7 +266,7 @@
 - 经验库 `_SEED` 改为直接读取随包 `knowledge.json`，加载时把缺失条目并回运行时副本，
   消除内联副本漂移；`circ_kb add` 只写运行时副本，要发布需手动搬进仓库 JSON。
 
-## 1.3.0 — 32×32 寄存器堆：全实体布线 + 元件探测
+## 1.2.1 — 32×32 寄存器堆：全实体布线 + 元件探测
 
 - 新增 Java 桥命令 `probe_libraries` / `probe_component`：向运行中的 Logisim 询问任意元件的
   包围盒、端口偏移与位宽，补齐 5.0 的 Register / Decoder / MUX 2:1·4:1·8:1 / Comparator /

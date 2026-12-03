@@ -35,6 +35,7 @@ Logisim 只被当成一个无头计算器（-t table / -t stats / -n）和一个
 
 from __future__ import annotations
 
+import atexit
 import glob
 import json
 import os
@@ -61,6 +62,17 @@ from circuit_kit import g40probe as kit_40  # noqa: E402
 from circuit_kit import v41probe as kit_41  # noqa: E402
 from circuit_kit import vprofile as kit_vp  # noqa: E402
 
+
+def _close_bridges():
+    """MCP 进程退出时回收 Java 桥/Logisim 子进程，避免留下后台窗口。"""
+    try:
+        kit_bridge.close_all()
+    except Exception:
+        pass
+
+
+atexit.register(_close_bridges)
+
 SERVER_NAME = "logisim"
 
 
@@ -69,7 +81,7 @@ def _esc(value):
     return _xml_escape(str(value), {'"': "&quot;", "'": "&apos;"})
 
 
-def _plugin_version(default="1.2.0"):
+def _plugin_version(default="1.3.0"):
     """作为插件运行时，版本号取自 .codebuddy-plugin/plugin.json；单文件运行时用默认值。"""
     here = os.path.dirname(os.path.abspath(__file__))
     for rel in ("../.codebuddy-plugin/plugin.json", ".codebuddy-plugin/plugin.json"):
@@ -324,13 +336,31 @@ LIB_NAMES = {
     "4": "Memory(存储)",
     "5": "I/O",
     "6": "TTL",
+    "8": "Base",
 }
+
+# 4.x 的库索引与 5.0 不同，摘要必须按文件自身版本解释
+LIB_NAMES_41 = {"0": "Wiring", "1": "Gates", "2": "Plexers", "3": "Arithmetic",
+                "5": "Memory", "6": "I/O", "9": "Base"}
+LIB_NAMES_40 = {"0": "Wiring", "1": "Gates", "2": "Memory", "3": "I/O",
+                "4": "Base", "5": "Plexers", "6": "Arithmetic"}
+
+
+def _lib_label(source, num):
+    key = str(num)
+    src = str(source or "")
+    if src.startswith("4.1"):
+        return LIB_NAMES_41.get(key, key)
+    if src.startswith("4.0"):
+        return LIB_NAMES_40.get(key, key)
+    return LIB_NAMES.get(key, key)
 
 
 def parse_circuit(path: str):
     """把 .circ 解析成结构化的引脚 / 元件 / 导线信息"""
     tree = ET.parse(path)
     root = tree.getroot()
+    source = root.get("source", "")
     circuits = []
     for circ in root.findall("circuit"):
         name = circ.get("name", "?")
@@ -353,7 +383,7 @@ def parse_circuit(path: str):
                 comps.append(
                     {
                         "name": comp.get("name"),
-                        "lib": LIB_NAMES.get(comp.get("lib", ""), comp.get("lib")),
+                        "lib": _lib_label(source, comp.get("lib", "")),
                         "loc": loc,
                         "attrs": {k: v for k, v in attrs.items() if k in ("inputs", "label", "width")},
                     }
@@ -672,6 +702,7 @@ def build_circuit(spec):
     cname = spec.get("circuit_name", "main")
     libs = "\n".join(f'  <lib desc="{d}" name="{n}"/>' for d, n in
                      (kit_vp.get("lib_decls") or [("#Wiring", "0"), ("#Gates", "1")]))
+    base = kit_vp.lib("base")
     body = "\n".join(
         [
             '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
@@ -679,7 +710,17 @@ def build_circuit(spec):
             libs,
             f'  <main name="{_esc(cname)}"/>',
             "  <options/>",
-            "  <mappings/>",
+            "  <mappings>",
+            f'    <tool lib="{base}" name="Poke Tool" map="Button2"/>',
+            f'    <tool lib="{base}" name="Menu Tool" map="Button3"/>',
+            "  </mappings>",
+            "  <toolbar>",
+            f'    <tool lib="{base}" name="Poke Tool"/>',
+            f'    <tool lib="{base}" name="Edit Tool"/>',
+            f'    <tool lib="{base}" name="Wiring Tool"/>',
+            f'    <tool lib="{base}" name="Text Tool"/>',
+            "    <sep/>",
+            "  </toolbar>",
             f'  <circuit name="{_esc(cname)}">',
             f'    <a name="circuit" val="{_esc(cname)}"/>',
             *comps,
@@ -1325,11 +1366,17 @@ def _circ_appearance(args):
             return True, _json_text({"via": "xml", "objects": count, "backup": backup})
 
     if action == "preview":
+        spec = args.get("spec")
+        if isinstance(spec, dict):
+            spec.setdefault("circuit", circuit)
+            check = dict(spec)
+            check["strict"] = bool((spec.get("layout") or {}).get("strict_ports", True))
+            errors = kit_app.validate(check, pins)
+            if errors:
+                return False, "外观 spec 校验失败：\n" + _json_text(errors)
         try:
             sess = kit_bridge.get_session(f, JAVA, JAR)
-            if isinstance(args.get("spec"), dict):
-                spec = args["spec"]
-                spec.setdefault("circuit", circuit)
+            if isinstance(spec, dict):
                 sess.send("appearance_apply", {"spec": spec})
             sess.send("select_circuit", {"circuit": circuit})
             sess.send("show_view", {"view": "appearance"})
@@ -1379,12 +1426,14 @@ def _circ_appearance(args):
         old = target.find("appear")
         if old is not None:
             target.remove(old)
+        backup = _backup(f)
         ET.indent(root, space="  ")
         with open(f, "w", encoding="utf-8", newline="\n") as fh:
             fh.write('<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n')
             fh.write(ET.tostring(root, encoding="unicode"))
             fh.write("\n")
-        return True, _json_text({"via": "xml", "appearance": "logisim_evolution"})
+        return True, _json_text({"via": "xml", "backup": backup,
+                                 "appearance": "logisim_evolution"})
 
     if action == "close":
         ok = True
@@ -1559,8 +1608,9 @@ def call_tool(name, args):
         with open(spec["file"], "w", encoding="utf-8", newline="\n") as fh:
             fh.write(body)
         rows, raw = truth_table(spec["file"])
-        table = fmt_table(rows) if rows else f"(真值表生成失败: {raw})"
-        return True, f"已生成 {spec['file']}\n\n{table}"
+        if rows is None:
+            return False, f"已生成 {spec['file']}\n\n真值表生成失败: {raw}"
+        return True, f"已生成 {spec['file']}\n\n{fmt_table(rows)}"
 
     if name == "circuit_open_gui":
         f = os.path.abspath(args["file"])
@@ -1627,12 +1677,25 @@ def call_tool(name, args):
             sim = kit_net.Sim(circuits, main)
         except kit_net.UnsupportedComponent as exc:
             return False, f"{exc}\n（请改用 circuit_truth_table 或删除不支持的元件后再仿真）"
+        inputs = args.get("inputs") or {}
+        root_labels = set()
+        for lf in sim.leaves:
+            if lf["kind"] != "Pin" or lf.get("path") != "r":
+                continue
+            kind = lf["attrs"].get("type") or (
+                "output" if lf["attrs"].get("output") in ("true", "1") else "input")
+            if kind == "input":
+                root_labels.add(lf["attrs"].get("label", ""))
+        unknown = [k for k in inputs if k not in root_labels]
+        if unknown:
+            return False, (f"未知输入引脚 {unknown}；根层引脚有: {sorted(root_labels)}"
+                           f"（circ_sim 只驱动顶层引脚，名称区分大小写）")
         clock = args.get("clock")
         if clock and not sim.bind_clock(clock):
             avail = sorted(lbl for (path, lbl) in sim.pin_at if path == "r")
             return False, f"找不到时钟信号 {clock}；根层引脚有: {avail}"
         cycles = int(args.get("cycles", 0))
-        snaps = sim.run(args.get("inputs") or {}, cycles)
+        snaps = sim.run(inputs, cycles)
         watch = args.get("watch") or []
         rows = []
         for i, s in enumerate(snaps):
@@ -1667,9 +1730,11 @@ def call_tool(name, args):
         except kit_builder.BuildError as exc:
             return False, f"生成失败: {exc}"
         out = spec.get("file")
-        head = f"已生成 {out}\n" + json.dumps(stats, ensure_ascii=False)
+        written = bool(args.get("write", True))
+        head = (f"已生成 {out}" if written else f"已生成（write=false，未落盘）{out}") \
+            + "\n" + json.dumps(stats, ensure_ascii=False)
         ok = True
-        if out and os.path.isfile(out):
+        if written and out and os.path.isfile(out):
             rep = kit_audit.audit(out)
             if rep.get("verdict") == "partial":
                 head += f"\n体检: 部分覆盖（{rep.get('unsupported')}）"
@@ -1682,15 +1747,21 @@ def call_tool(name, args):
                          f"重叠 {len(rep['body_overlap'])}）")
                 if rep.get("verdict") == "problems":
                     ok = False
-        if args.get("verify") and out and os.path.isfile(out):
-            rows, raw = truth_table(out, max_rows=512)
-            if rows is None:
-                head += f"\n真值表复核: 失败（{raw[:100]}）"
+        if written and args.get("verify") and out and os.path.isfile(out):
+            n = input_pin_count(out)
+            if n > 16:
+                head += (f"\n真值表复核: 跳过（主电路有 {n} 个输入引脚，"
+                         f"2^{n} 行会指数爆炸；请改用 circ_sim 抽样）")
             else:
-                bad = sum(1 for r in rows[1:] for c in r if any(ch in "EU" for ch in c))
-                head += f"\n真值表复核: {'通过，无 E/U' if bad == 0 else f'发现 {bad} 个 E/U 单元'}"
-                if bad:
+                rows, raw = truth_table(out, max_rows=512)
+                if rows is None:
+                    head += f"\n真值表复核: 失败（{raw[:100]}）"
                     ok = False
+                else:
+                    bad = sum(1 for r in rows[1:] for c in r if any(ch in "EU" for ch in c))
+                    head += f"\n真值表复核: {'通过，无 E/U' if bad == 0 else f'发现 {bad} 个 E/U 单元'}"
+                    if bad:
+                        ok = False
         return ok, head
 
     if name == "circ_appearance":

@@ -88,13 +88,24 @@ def splitter_fanout(a):
     incoming = width_of(a, 'incoming')
     top = -1
     for i in range(incoming):
-        b = a.get(f'bit{i}', '0')
+        b = a.get(f'bit{i}', str(i))
         if b != 'none':
             try:
                 top = max(top, int(b))
             except ValueError:
                 pass
     return top + 1 if top >= 0 else 1
+
+
+def splitter_incoming(a):
+    """总线位宽：incoming 被省略时按 fanout/bit 映射推导（2.7.1 会省默认值）。"""
+    raw = a.get('incoming')
+    if raw is not None:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    return max(1, splitter_fanout(a))
 
 
 def parse_contents(text, data_width):
@@ -131,16 +142,65 @@ class Port:
 GATE_NAMES = ('AND Gate', 'OR Gate', 'NAND Gate', 'NOR Gate', 'XOR Gate', 'XNOR Gate')
 
 
-def component_body(comp):
+def _is_ita(source):
+    """2.15 / 2.16（Logisim-ITA）的门几何是另一套（size 属性不影响端口偏移）。"""
+    s = str(source or '').lower()
+    return s.startswith('2.15') or s.startswith('2.16')
+
+
+def gate_width(comp, source=''):
+    """门的输入口横向偏移（绝对值）。2.7.1 随 size 变；ITA 2.15/2.16 固定。"""
+    n = comp.get('name')
+    a = attrs(comp)
+    if _is_ita(source):
+        if n == 'NOT Gate':
+            return 20
+        table = {'XOR Gate': 40, 'XNOR Gate': 50, 'NAND Gate': 40, 'NOR Gate': 40}
+        return table.get(n, 30)
+    size = width_of(a, 'size', 30 if n == 'NOT Gate' else 50)
+    extra = 10 if n in ('NAND Gate', 'NOR Gate', 'XOR Gate', 'XNOR Gate') else 0
+    if n == 'XNOR Gate':
+        extra += 10
+    return size + extra
+
+
+def gate_input_offsets(comp, source=''):
+    """门输入口的纵向偏移（按 in0/1/2… 顺序）。
+
+    实测：2 输入在 2.7.1 随 size 放大（size50 → ±20，size30 → ±10），
+    其余数量按 10px 网格居中、偶数跳过 0；ITA 2.15/2.16 一律 ±10。
+    """
+    n = comp.get('name')
+    a = attrs(comp)
+    if n == 'NOT Gate':
+        return [0]
+    cnt = max(1, width_of(a, 'inputs', 5))
+    if cnt == 1:
+        return [0]
+    if cnt == 2:
+        if _is_ita(source):
+            return [-10, 10]
+        size = width_of(a, 'size', 50)
+        d = max(10, size // 2 - 5)
+        return [-d, d]
+    half = 10 * (cnt // 2)
+    ys = [y for y in range(-half, half + 1, 10)
+          if not (cnt % 2 == 0 and y == 0)]
+    return ys[:cnt]
+
+
+def component_body(comp, source=''):
     n = comp.get('name')
     x, y = pt(comp.get('loc'))
     a = attrs(comp)
     if n == 'Comparator':
         return (x - 40, y - 20, x, y + 20)
-    if n in GATE_NAMES:
-        return (x - 50, y - 20, x - 10, y + 20)
-    if n == 'NOT Gate':
-        return (x - 30, y - 10, x - 10, y + 10)
+    if n in GATE_NAMES or n == 'NOT Gate':
+        w = gate_width(comp, source)
+        ys = gate_input_offsets(comp, source)
+        half = max(10, max(abs(v) for v in ys) + 10)
+        # 输入线终点正好落在 body 左边界，不能再把端口前的引线判成“穿体”
+        return (x - w, y - half, x, y + half)
     if n == 'Decoder':
         sel = width_of(a, 'select')
         cnt = 1 << sel
@@ -148,7 +208,11 @@ def component_body(comp):
     if n == 'Multiplexer':
         sel = width_of(a, 'select')
         half = (1 << sel) // 2
-        return (x - 40, y - 10 * half - 10, x, y + 10 * half)
+        left = 30 if _is_ita(source) else 40
+        # 2.7.1 的输入引线常在端口后再向内延伸 10px，body 从端口内侧开始，
+        # 不能再把这 10px 短桩判成“穿体”
+        body_left = x - left + (0 if _is_ita(source) else 10)
+        return (body_left, y - 10 * half - 10, x, y + 10 * half)
     if n in ('RAM', 'ROM'):
         return (x - 140, y - 40, x, y + 40)
     if n == 'Register':
@@ -173,7 +237,7 @@ def segment_hits_body(a, b, rect):
     return False
 
 
-def component_ports(comp):
+def component_ports(comp, source=''):
     n = comp.get('name')
     x, y = pt(comp.get('loc'))
     a = attrs(comp)
@@ -194,14 +258,14 @@ def component_ports(comp):
     elif n == 'Clock':
         add('out', x, y, 1, 'out')
     elif n == 'Splitter':
-        incoming = width_of(a, 'incoming')
+        incoming = splitter_incoming(a)
         fanout = splitter_fanout(a)
         facing = a.get('facing', 'east')
         dx = 20 if facing != 'west' else -20
         add('bus', x, y, incoming, 'io')
         groups = defaultdict(int)
         for i in range(incoming):
-            b = a.get(f'bit{i}', '0')
+            b = a.get(f'bit{i}', str(i))
             if b == 'none':
                 continue
             try:
@@ -214,16 +278,14 @@ def component_ports(comp):
                 py = y + 10 * (i + 1) if facing == 'west' else y + 10 * (i - fanout)
                 add(f'b{i}', x + dx, py, w, 'io')
     elif n in GATE_NAMES:
-        cnt = width_of(a, 'inputs', 5)
         w = width_of(a, 'width')
-        # 实测 2.7.1/2.16：输入口在 (x-30, y ± step*(cnt-1)/2)，2 输入时 y±10
-        step = 20 if cnt == 2 else 10
-        for i in range(cnt):
-            add(f'in{i}', x - 30, y - step * (cnt - 1) // 2 + i * step, w, 'in')
+        xoff = gate_width(comp, source)
+        for i, dy in enumerate(gate_input_offsets(comp, source)):
+            add(f'in{i}', x - xoff, y + dy, w, 'in')
         add('out', x, y, w, 'out')
     elif n == 'NOT Gate':
         w = width_of(a, 'width')
-        add('in', x - 30, y, w, 'in')
+        add('in', x - gate_width(comp, source), y, w, 'in')
         add('out', x, y, w, 'out')
     elif n == 'Comparator':
         w = width_of(a, 'width')
@@ -236,10 +298,13 @@ def component_ports(comp):
         sel = width_of(a, 'select')
         w = width_of(a, 'width')
         cnt = 1 << sel
+        left = 30 if _is_ita(source) else 40
         for i in range(cnt):
-            add(f'in{i}', x - 40, y - 10 * (cnt // 2) + 10 * i, w, 'in')
-        add('sel', x - 20, y + 10 * (cnt // 2), sel, 'in')
-        add('en', x - 10, y + 10 * (cnt // 2), 1, 'in')
+            add(f'in{i}', x - left, y - 10 * (cnt // 2) + 10 * i, w, 'in')
+        sel_y = y + 10 * max(2, cnt // 2)
+        add('sel', x - 20, sel_y, sel, 'in')
+        if str(a.get('enable', 'true')).lower() not in ('false', '0'):
+            add('en', x - 10, sel_y, 1, 'in')
         add('out', x, y, w, 'out')
     elif n == 'Decoder':
         sel = width_of(a, 'select')
@@ -277,8 +342,12 @@ def component_ports(comp):
 # --------------------------------------------------------------------------
 # 加载与建网
 # --------------------------------------------------------------------------
+def load_root(path):
+    return ET.parse(path).getroot()
+
+
 def load_circuit(path, name='main'):
-    root = ET.parse(path).getroot()
+    root = load_root(path)
     for c in root.findall('circuit'):
         if c.get('name') == name:
             return c
@@ -295,7 +364,13 @@ class Netlist:
     """一个 2.7.1 电路的连通网络。"""
 
     def __init__(self, path, circuit_name='main'):
-        self.circuit = load_circuit(path, circuit_name)
+        root = load_root(path)
+        self.source = root.get('source', '')
+        self.circuit = next((c for c in root.findall('circuit')
+                             if c.get('name') == circuit_name), None)
+        if self.circuit is None:
+            names = [c.get('name') for c in root.findall('circuit')]
+            raise SystemExit(f'circuit {circuit_name!r} not found; circuits={names}')
         self.segs = [(pt(w.get('from')), pt(w.get('to')))
                      for w in self.circuit.findall('wire')]
         self.comps = list(self.circuit.findall('comp'))
@@ -313,7 +388,7 @@ class Netlist:
         self.ports = []
         self.unknown = []
         for comp in self.comps:
-            ps = component_ports(comp)
+            ps = component_ports(comp, self.source)
             if not ps and comp.get('name') != 'Tunnel':
                 self.unknown.append(comp.get('name'))
             for port in ps:
@@ -354,14 +429,14 @@ def check(path, circuit='main'):
     # 导线穿过元件体
     for a, b in nl.segs:
         for comp in nl.comps:
-            body = component_body(comp)
+            body = component_body(comp, nl.source)
             if body and segment_hits_body(a, b, body):
                 errors.append(f'导线穿元件体: {comp.get("name")}@{comp.get("loc")} {a}->{b}')
 
     # Decoder/Mux 的 sel/en 必须从下方接入；Comparator 输出不能向体内走
     for comp in nl.comps:
         n = comp.get('name')
-        for port in component_ports(comp):
+        for port in component_ports(comp, nl.source):
             if not ((n in ('Decoder', 'Multiplexer') and port.name in ('sel', 'en'))
                     or (n == 'Comparator' and port.name in ('gt', 'eq', 'lt'))):
                 continue
@@ -406,7 +481,7 @@ def check(path, circuit='main'):
     for comp in nl.comps:
         if comp.get('name') != 'Splitter':
             continue
-        ps = component_ports(comp)
+        ps = component_ports(comp, nl.source)
         bus = next((p for p in ps if p.name == 'bus'), None)
         if bus is None:
             continue
@@ -452,7 +527,7 @@ def ports(path, circuit='main', component=None):
         name = comp.get('name')
         if needle and needle not in name.lower():
             continue
-        ps = component_ports(comp)
+        ps = component_ports(comp, nl.source)
         if not ps:
             continue
         out.append({
@@ -490,6 +565,13 @@ class Sim:
             if n == 'ROM':
                 self.rom_mem[id(comp)] = parse_contents(
                     attr_text(comp, 'contents'), width_of(a, 'dataWidth'))
+
+        # 多驱动是真实短路；仿真不能 last-wins 地给出“看起来正常”的结果
+        for rootp, ps in self.nl.nets.items():
+            drivers = [p for p in ps if p.direction == 'out']
+            if len(drivers) > 1:
+                detail = ', '.join(f'{p.comp}.{p.name}' for p in drivers)
+                raise RuntimeError(f'多驱动网络（短路）: {detail}')
 
     # ---------- 网络读写 ----------
     def nroot(self, port):
@@ -540,15 +622,15 @@ class Sim:
                 return True
             return False
         if n == 'Splitter':
-            ps = {p.name: p for p in component_ports(comp)}
-            incoming = width_of(a, 'incoming')
+            ps = {p.name: p for p in component_ports(comp, self.nl.source)}
+            incoming = splitter_incoming(a)
             fanout = splitter_fanout(a)
             bus = ps['bus']
             busv = self.get(bus)
             branches = [ps[f'b{i}'] for i in range(fanout) if f'b{i}' in ps]
             mapping = []
             for i in range(incoming):
-                b = a.get(f'bit{i}', '0')
+                b = a.get(f'bit{i}', str(i))
                 if b != 'none':
                     try:
                         mapping.append((i, int(b)))
@@ -579,7 +661,7 @@ class Sim:
                     changed = True
             return changed
         if n in GATE_NAMES:
-            ps = component_ports(comp)
+            ps = component_ports(comp, self.nl.source)
             ins = [self.get(p) for p in ps if p.direction == 'in']
             out = [p for p in ps if p.direction == 'out'][0]
             if any(v is None for v in ins):
@@ -603,7 +685,7 @@ class Sim:
                 return True
             return False
         if n == 'NOT Gate':
-            ps = {p.name: p for p in component_ports(comp)}
+            ps = {p.name: p for p in component_ports(comp, self.nl.source)}
             v = self.get(ps['in'])
             if v is None:
                 return False
@@ -613,7 +695,7 @@ class Sim:
                 return True
             return False
         if n == 'Comparator':
-            ps = {p.name: p for p in component_ports(comp)}
+            ps = {p.name: p for p in component_ports(comp, self.nl.source)}
             va, vb = self.get(ps['A']), self.get(ps['B'])
             if va is None or vb is None:
                 return False
@@ -631,7 +713,7 @@ class Sim:
                     changed = True
             return changed
         if n == 'Decoder':
-            ps = {p.name: p for p in component_ports(comp)}
+            ps = {p.name: p for p in component_ports(comp, self.nl.source)}
             sel = self.get(ps['sel'])
             en = self.get(ps['en']) if 'en' in ps else 1
             outs = [ps[k] for k in ps if k.startswith('out')]
@@ -650,7 +732,13 @@ class Sim:
                     changed = True
             return changed
         if n == 'Multiplexer':
-            ps = {p.name: p for p in component_ports(comp)}
+            ps = {p.name: p for p in component_ports(comp, self.nl.source)}
+            en = self.get(ps['en']) if 'en' in ps else 1
+            if en == 0:                      # 2.7.1：仅 en == 0 时禁用，悬空算使能
+                if self.get(ps['out']) is not None:
+                    self.drive(ps['out'], None)
+                    return True
+                return False
             sel = self.get(ps['sel'])
             if sel is None:
                 return False
@@ -663,7 +751,7 @@ class Sim:
                 return True
             return False
         if n in ('RAM', 'ROM'):
-            ps = {p.name: p for p in component_ports(comp)}
+            ps = {p.name: p for p in component_ports(comp, self.nl.source)}
             key = id(comp)
             mem = self.mem.setdefault(key, {})
             addr = self.get(ps['A'])
@@ -706,7 +794,7 @@ class Sim:
                 changed = True
             return changed
         if n == 'Register':
-            ps = {p.name: p for p in component_ports(comp)}
+            ps = {p.name: p for p in component_ports(comp, self.nl.source)}
             key = id(comp)
             st = self.mem.setdefault(key, {'q': 0, 'clk': 0})
             if self.get(ps['clr']) == 1:
@@ -745,12 +833,10 @@ class Sim:
     def tick(self, clock_target):
         kind, key = clock_target
         setter = self.set_pin if kind == 'pin' else (lambda _k, v: self.net.__setitem__(key, v))
-        setter(key, 0)
-        self.settle()
-        setter(key, 1)
-        self.settle()
-        setter(key, 0)
-        self.settle()
+        for level in (0, 1, 0):
+            setter(key, level)
+            if not self.settle():
+                raise RuntimeError('组合逻辑未收敛（可能存在振荡/反馈环）')
 
 
 def fmt_value(v, width=1):
@@ -766,9 +852,11 @@ def simulate(path, circuit='main', inputs=None, cycles=0, clock=None, watch=None
     sim = Sim(path, circuit)
     for k, v in (inputs or {}).items():
         sim.set_pin(k, int(v, 0) if isinstance(v, str) else int(v))
-    sim.settle()
+    if not sim.settle():
+        raise RuntimeError('组合逻辑未收敛（可能存在振荡/反馈环）')
 
-    clock_target = sim.resolve_clock(clock)
+    # 纯组合电路（cycles=0 且未显式给 clock）不应强制要求时钟
+    clock_target = sim.resolve_clock(clock) if (int(cycles) > 0 or clock) else None
     labels = [w for w in (watch or [])]
 
     def read(label):
@@ -794,7 +882,7 @@ def simulate(path, circuit='main', inputs=None, cycles=0, clock=None, watch=None
         'file': path,
         'circuit': circuit,
         'pins': sim.pin_labels(),
-        'clock': clock_target[1],
+        'clock': clock_target[1] if clock_target else '',
         'cycles': records,
         'final': final,
         'unknown_components': sorted(set(sim.nl.unknown)),

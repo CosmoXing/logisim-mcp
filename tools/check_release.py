@@ -301,15 +301,36 @@ def check_zip(version):
         warn(f"dist 里没有 logisim-mcp-{version}.zip（用 --build 生成）")
         return
     import zipfile
-    names = zipfile.ZipFile(out).namelist()
+    zf = zipfile.ZipFile(out)
+    names = zf.namelist()
     if any(n.endswith(".pyc") or "__pycache__" in n for n in names):
         fail("分发包里混入了 __pycache__ / .pyc")
     if any(n.startswith("dist/") for n in names):
         fail("分发包里混入了 dist/")
+    if any(n.startswith("runtime/") for n in names):
+        fail("分发包里混入了 runtime/（本机构建产物 / 用户经验库）")
     if "logisim.local.json" in names:
         fail("分发包里混入了本机配置 logisim.local.json")
     if ".codebuddy-plugin/plugin.json" not in names:
         fail("分发包缺少 .codebuddy-plugin/plugin.json")
+    # 压缩包内的文本也要过一遍本机路径/密钥规则（runtime 已被排除）
+    hits = 0
+    for n in names:
+        if n == "tools/check_release.py":
+            continue          # 本文件必然包含待检测的模式串
+        if os.path.splitext(n)[1].lower() not in TEXT_EXT:
+            continue
+        try:
+            text = zf.read(n).decode("utf-8")
+        except (UnicodeDecodeError, KeyError):
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for pat, label in SECRET_PATTERNS:
+                if pat.search(line):
+                    fail(f"分发包 {n}:{lineno} 含{label} → {line.strip()[:80]}")
+                    hits += 1
+    if hits:
+        fail("分发包里发现本机路径 / 个人信息 / 密钥")
     ok(f"分发包检查完成（{len(names)} 个文件）")
 
 

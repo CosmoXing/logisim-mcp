@@ -91,7 +91,10 @@ def save_json(path, data, dry):
 
 def copy_plugin(dst, dry):
     if os.path.isdir(dst):
-        shutil.rmtree(dst)
+        if dry:
+            print(f"  [dry-run] 将删除旧安装目录 {dst}")
+        else:
+            shutil.rmtree(dst)
     if dry:
         print(f"  [dry-run] 将复制插件到 {dst}")
         return

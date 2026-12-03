@@ -65,7 +65,7 @@ Logisim-evolution 是纯 Java Swing 桌面程序，没有任何脚本或网络�
 | 多拍仿真 | 逐拍推进，逐触发器/寄存器检测各自的时钟沿——同步与行波级联都算得对 |
 | 几何与交叉复核 | 生成/布线/解析统一按 5.0 源码公式；`selftest` 再用 Logisim 真值表做外部复核 |
 | 失败显性 | 寄存器 / 多路选择器 / 译码器 / 比较器已纳入网表；仍不认识的元件由 `circ_audit` 标 `partial` 并列出名字与位置，不再当作成功 |
-| 经验库 | 随包 148 条实测坑（`circ_kb` 可增补；技能里另有 A~K 组坑表，含 2.7.1 / 2.15）；含 3.2 存储器实战：RAM/ROM 几何、低位交叉、字节使能、connect 连通性盲区 |
+| 经验库 | 随包 163 条实测坑（`circ_kb` 可增补；技能里另有 A~K 组坑表，含 2.7.1 / 2.15）；含 3.2 存储器实战：RAM/ROM 几何、低位交叉、字节使能、connect 连通性盲区 |
 | Java 桥 | 把 `CircuitAppearance` 等进程内 API 暴露成回环 NDJSON 命令，GUI 内实时改外观、截图、保存 |
 | 零依赖 | 纯 Python 标准库；Java 只在跑 Logisim 原生能力与外观编辑时需要 |
 
@@ -134,10 +134,10 @@ python tools/install.py --uninstall      # 撤销
 `skills/logisim-circuit-design/scripts/` 里的脚本可以独立运行：
 
 ```bash
-python skills/logisim-circuit-design/scripts/verify.py table skills/logisim-circuit-design/assets/full-adder.circ
-python skills/logisim-circuit-design/scripts/verify.py stats demo.circ
-python skills/logisim-circuit-design/scripts/verify.py vector main case.vec demo_test.circ
-python skills/logisim-circuit-design/scripts/mem_gen.py demo_mem.circ   # 64KB ROM + 64KB RAM
+python skills/logisim-circuit-design/scripts/v50/verify.py table skills/logisim-circuit-design/assets/full-adder.circ
+python skills/logisim-circuit-design/scripts/v50/verify.py stats demo.circ
+python skills/logisim-circuit-design/scripts/v50/verify.py vector main case.vec demo_test.circ
+python skills/logisim-circuit-design/scripts/v50/mem_gen.py demo_mem.circ   # 64KB ROM + 64KB RAM
 ```
 
 ## 依赖与环境
@@ -175,14 +175,14 @@ python tools/check_release.py        # 开源发布检查：版本一致 / 无�
 
 ```
 插件根目录 : .../logisim-mcp
-服务端版本 : logisim 1.1.0
+服务端版本 : logisim 1.3.0
 Python     : 3.12.4 (/usr/bin/python3)
 Java       : /usr/bin/java
 内核 jar   : ~/.logisim/logisim-evolution-5.0.0-all.jar
 经验库     : .../knowledge.json
-  条目数   : 19
+  条目数   : 163
   可写     : 是
-插件清单   : logisim-mcp 1.1.0（skills=1）
+插件清单   : logisim-mcp 1.3.0（skills=1）
 生成/体检  : ok（悬空 0，冲突 0）
 网表仿真   : a=1,b=1 → y=1（应为 1）
 ```
@@ -465,6 +465,8 @@ Java 桥是可选通道：没有 JDK、没有编译产物或启动失败时，`c
 - Java 桥需要图形环境：Logisim 的 `Main.main` 会创建 Swing 窗口，纯无头服务器上无法启动，
   这类环境请用 `mode="xml"`。
 - 只覆盖数字电路：模拟电路、Verilog/VHDL 综合不在范围内。
+- 5.0/4.1 的网表（`circ_audit` / `circ_sim`）不含 RAM/ROM、Adder/Shifter 等算术库元件；
+  存储器请用 2.7.1 的 `circ271_*`、3.9 的 `circ39_*`，或直接用 Logisim 本体验证。
 - 2.7.1 工具只覆盖原始元件电路；子电路、算术库元件（Adder/Shifter/BitAdder）未建模，
   整机级验证请用 2.7.1 引擎的 Java 侧仿真或先展平子电路。
 
@@ -480,7 +482,7 @@ Java 桥是可选通道：没有 JDK、没有编译产物或启动失败时，`c
 │   ├── java/src/logisim/bridge/     Java 桥：BridgeMain / BridgeServer / Commands / LogisimAdapter / Edt / Json
 │   └── circuit_kit/                geometry / router / netlist / builder / audit / knowledge / appearance / logisim_bridge / circ271
 ├── runtime/bridge/                 编译产物 logisim-bridge.jar（gitignore）；会话状态与日志的兜底目录
-├── skills/logisim-circuit-design/  随包技能：SKILL.md + 15 份参考 + 33 个脚本 + 示例电路
+├── skills/logisim-circuit-design/  随包技能：SKILL.md + 18 份参考 + 50 个脚本 + 示例电路
 ├── tools/                          selftest / build_bridge / build_zip / install / sync_skill / check_release
 ├── docs/                           架构说明、插件规范、截图
 └── examples/                       可直接打开的示例电路（含两位 13 进制计数器）

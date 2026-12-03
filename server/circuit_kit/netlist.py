@@ -788,11 +788,14 @@ class Sim:
         nets = lf["nets"]
         en = self._bit(self._get(nets["en"])) if "en" in nets else 1
         idx, bad = self._sel_value(nets["sel"])
+        # Logisim 的 “禁用输出” 属性：0 → 输出 0；否则高阻（E）
+        disabled = str(lf["attrs"].get("disabled", "Z")).strip().lower()
+        disabled_zero = disabled in ("0", "false")
         for name, net in nets.items():
             if not name.startswith("out"):
                 continue
             if en == 0:
-                self._write(new, net, (0,))
+                self._write(new, net, (0,) if disabled_zero else ("E",))
             elif en in ("U", "E"):
                 self._write(new, net, (en,))
             elif bad:

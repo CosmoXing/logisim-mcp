@@ -146,16 +146,21 @@ def _repair_toolbar(raw: str):
     """4.0 的 <tool> 必须带 lib 属性；老文件（5.0/4.1）转换后 toolbar 会变空，补回标准工具条。"""
     import re
 
+    tools = "".join(f'    <tool lib="4" name="{n}"/>\n'
+                    for n in ("Poke Tool", "Edit Tool", "Wiring Tool", "Text Tool"))
+    toolbar = "<toolbar>\n" + tools + "    <sep/>\n  </toolbar>"
+
     def _insert_tools(match):
         block = match.group(0)
         if "<tool " in block:
             return block
-        tools = "".join(f'    <tool lib="4" name="{n}"/>\n'
-                        for n in ("Poke Tool", "Edit Tool", "Wiring Tool", "Text Tool"))
-        return "<toolbar>\n" + tools + "    <sep/>\n  </toolbar>"
+        return toolbar
 
+    # 自闭合的 <toolbar/> 与完全没有 toolbar 的两种老文件都要处理
+    if "<toolbar/>" in raw:
+        raw = raw.replace("<toolbar/>", toolbar, 1)
     if "<toolbar>" not in raw:
-        raw = raw.replace("  <circuit ", '  <toolbar>\n    <sep/>\n  </toolbar>\n  <circuit ', 1)
+        raw = raw.replace("  <circuit ", "  " + toolbar + "\n  <circuit ", 1)
     raw = re.sub(r"<toolbar>.*?</toolbar>", _insert_tools, raw, flags=re.S)
     mapping = ('<mappings>\n    <tool lib="4" name="Poke Tool" map="Button2"/>\n'
                '    <tool lib="4" name="Menu Tool" map="Button3"/>\n  </mappings>')
@@ -165,6 +170,8 @@ def _repair_toolbar(raw: str):
         m = re.search(r"<mappings>(.*?)</mappings>", raw, flags=re.S)
         if m and "<tool " not in m.group(1):
             raw = raw[:m.start()] + mapping + raw[m.end():]
+    # 已有 <tool> 但缺少 lib 属性的也补齐（只匹配 <tool ...>，不碰 <toolbar>）
+    raw = re.sub(r'<tool(?=\s)(?![^>]*\blib=)', '<tool lib="4"', raw)
     return raw
 
 

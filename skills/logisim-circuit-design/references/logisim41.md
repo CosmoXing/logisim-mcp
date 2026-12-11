@@ -2,12 +2,14 @@
 
 > 适用：`<project source="4.1.0">`、jpackage 安装版 `D:/logisim4.1/logisim-evolution.exe`、
 > 内核 jar `D:/logisim4.1/app/logisim-evolution-4.1.0-all.jar`（Java 21）。
-> 本文所有坐标都是 2026-11-23 用 4.1 内核 `Loader` 实测 + 源码复核，不是从 5.0 推的。
+> 本文坐标 2026-11-23 用 4.1 内核 `Loader` 初测 + 源码复核，2026-12-11 交通灯项目复测，
+> 不是从 5.0 推的。触发器/寄存器/隧道/拨码的补充见第 3、7 节。
 
 ## 1. 一句话差异
 
-**门、触发器、分线器、多路器、译码器、寄存器、RAM/ROM 的端口几何与 5.0 相同；
-唯一会翻车的是子电路实例——4.1 是固定 220 宽、20px 间距，5.0 是动态宽度、10px 间距。**
+**门、分线器、多路器、译码器、寄存器、RAM/ROM 的端口几何与 5.0 相同；
+触发器有两套外观（`classic` 才与 5.0 相同，默认的 `logisim_evolution` 是 60×60）；
+子电路实例是另一套规则——4.1 固定 220 宽、20px 间距，5.0 动态宽度、10px 间距。**
 
 另外两处格式差异：
 
@@ -15,10 +17,16 @@
 |---|---|---|
 | 库索引 | Wiring0 / Gates1 / Plexers2 / Arithmetic3 / Memory5 / I/O6 / Base9 / TTL7 | 早期生成器常用 Memory4 / I/O5 / Base8 |
 | `-t speed` | 无控制台输出（别当失败，是没实现） | 有输出 |
-| `-b <file>` | 新增：无头加载并返回成功/失败 | 无 |
+| `-b <file>` | 存在，但会起 GUI 挂住；脚本化加载检查用 `circ41_check` | 无 |
 
 `-t table` / `-t stats` / `-w` / `-n` 在 4.1 上都可用（实测）。
 `-t` 在 `-h` 里被写成 `--tty`，但传 `table`/`stats` 仍走测试分支，别被帮助文本误导。
+
+**库索引数字不是固定的。** `<lib desc="#Memory" name="5"/>` 里的 `name` 只是映射键，
+组件再用 `lib="5"` 找它。4.1 官方保存习惯用 Memory5 / I/O6 / Base9，但手写
+Wiring0/Gates1/Plexers2/Arithmetic3/Memory4/I/O5/Base6 同样能加载（2026-12 交通灯实测）。
+不要按“4.1 一定是 5/6/9”去批量改 `lib` 数字；先读文件自己的 `<lib>` 表，
+保证每个 `comp lib=` 都能在表里找到对应 desc。
 
 ## 2. 子电路符号：固定 220 宽
 
@@ -62,24 +70,27 @@ bounds: HA 221x62，FA 221x82
 | NAND/NOR | out(0,0)，in(-60,±20) |
 | XNOR | out(0,0)，in(-70,±20) |
 | NOT | out(0,0)，in(-30,0) |
-| D/T Flip-Flop（**必须 classic**） | D/T(-40,20) CLK(-40,0) Q(0,0) ~Q(0,20) R(-10,30) S(-30,30) |
-| DFF 默认 evolution 外观 | D(-10,10) CLK(-10,50) Q(50,10) ~Q(50,50) R(20,60) S(20,0)，框 60×60 —— **不要用** |
-| Register | Q(60,30) D(0,30) EN(0,50) CK(0,70) CLR(30,90)，框 60×90 |
+| DFF（`appearance=classic`） | D(-40,20) CLK(-40,0) Q(0,0) ~Q(0,20) R(-10,30) S(-30,30) |
+| DFF（`appearance=logisim_evolution`，不写时的默认） | D(-10,10) CLK(-10,50) Q(50,10) ~Q(50,50) R(20,60) S(20,0)，框 60×60 |
+| Register | Q(60,30) D(0,30) EN(0,50) CK(0,70) CLR(30,90)，框 60×90；**EN/CLR 高有效** |
 | Splitter(4,east,left) | in(0,0)，b0..b3 = (20,-40/-30/-20/-10) |
 | Splitter(4,west) | in(0,0)，b0..b3 = (-20,10/20/30/40) |
+| Tunnel | 端口就是 loc；4 位总线必须写 `<a name="width" val="4"/>`，否则按 1 位 |
+| DipSwitch(4, south) | 端口 #0..#3 在 `loc.x+60..+90`（从左到右）；`number=4` |
 | MUX 2:1 | in0(-30,-10) in1(-30,10) sel(-20,20) out(0,0) |
 | MUX 4:1 | in0..3(-40,-20..10) sel(-20,20) out(0,0) |
 | Decoder(2) | out0..3(20,-40..-10)，sel(0,0)，en(-10,0) |
 | Adder/Subtractor | a(-40,-10) b(-40,10) out(0,0) cin(-20,-20) cout(-20,20) |
-| Comparator | a(-40,-10) b(-40,10) gt(0,-10) eq(0,0) lt(0,10) |
+| Comparator | a(-40,-10) b(-40,10) gt(0,-10) eq(0,0) lt(0,10)；比较 BCD/秒数必须 `mode=unsigned` |
 | Bit Extender | in(-40,0) out(0,0) |
 | RAM(8×8) | A(0,10) D(0,90) Q(240,90) WE(0,50) EN(0,60) CLK(0,70) |
 | ROM | A(0,10) Q(240,60)，框 240×220 |
 | Hex Digit Display | 数据(0,0) w4，使能(20,0) w1 |
 | Pin/Clock/LED/Ground | 端口就是 loc |
 
-> 触发器如果只写 `<comp lib="5" ... name="D Flip-Flop"/>`，4.1 会用 **evolution 外观**（60×60、
-> 端口全变）。生成时务必带 `<a name="appearance" val="classic"/>`。
+> 触发器有两套外观，**不是“必须 classic”**：不写 `appearance` 时是 evolution 外观
+> （60×60、端口全变），写 `classic` 才是 5.0 的经典外观。两套都能加载，关键是整张图
+> 只用一套坐标表；交通灯 MAIN 统一用 evolution，FSM/CNT/DIV 都按 60×60 表接线。
 
 ## 4. 工程文件骨架
 
@@ -153,12 +164,29 @@ bounds: HA 221x62，FA 221x82
 
 ## 6. 排错顺序
 
-1. 文件打不开：先 `circ41_check`。多数是 lib 索引写成 4/5/8（那是 5.0 的编号）或 `<toolbar>` 的
-   `<tool>` 缺 `lib`。
+1. 文件打不开：先 `circ41_check`。先对照文件头的 `<lib desc=... name=...>` 表——
+   数字本身不固定，4.1 官方保存常用 5/6/9，手写 0~6 也合法；报错通常是 `comp lib=`
+   找不到对应 `<lib>` 声明，或 `<toolbar>` 的 `<tool>` 缺 `lib`。
 2. 子电路引脚接不上：量 `circ41_ports factory=<子电路名>`，确认输入在 `loc.x-220`、输出在 `loc.x`、
    间距 20；再看电路有没有 `circuitnamedboxfixedsize=true`。
-3. 触发器端口全错：检查是不是漏了 `appearance=classic`。
+3. 触发器端口全错：先看 `appearance` 是 `classic` 还是 `logisim_evolution`，再对照相应的
+   坐标表；不要只按一种外观硬接线。
 4. 真值表全 U：先看 `circ_audit` 是否报悬空；再用 `circ41_ports` 核对导线端点是否真的落在端口上
    （4.1 的门输入在 `loc.x-50/-60/-70`，不是 `-20`）。
 5. 时序电路：`-w` 每行都从初态重算，验不了多拍；用 `circ_sim`（自绘网表，逐拍）或
    GUI 里手动打拍。
+6. 要“拨好开关、跑到某个状态再截图”：`G41Render` 只画静态初态。用 `CircuitState` +
+   `Propagator.toggleClocks()` 推进，`ComponentDrawContext.setShowState(true)` 渲染；
+   DIP 的值用反射改 `InstanceState.getData()` 的私有 `Value`。完整配方见
+   `references/traffic41-casebook.md`。
+
+## 7. 交通灯实战补充
+
+双向独立预置 + 倒计时 + 黄闪的完整复盘（9 个电路、8/8 断言、双时钟、DIP 位序、
+真实 MAIN 状态截图）见 [`traffic41-casebook.md`](traffic41-casebook.md)。
+其中最容易复用的三条：
+
+- 拨码 + 分线器：`bit0` 是最低位；标签 8/4/2/1 必须 `bit0=0…bit3=3`，
+  接反后连线全通、仿真也能跑，但拨 25 实际是 50，只有看数码管才能发现。
+- 双时钟：`simulationFrequency=1000` 时 1 Hz=`500/500` ticks，4 Hz=`125/125`。
+- 截图停图条件要同时看“显示值 + 当前方向绿灯/黄灯”，否则会截到另一方向的同值画面。

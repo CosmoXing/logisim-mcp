@@ -5,7 +5,8 @@
 3.9 / 5.0 的门、触发器、分线器几何基本一致，但 **4.1 的子电路符号是另一套规则**：
 DefaultEvolutionAppearance 在 `circuitnamedboxfixedsize=true` 时把符号框固定成
 220×20n+20，端口沿左右两边、**20px 间距**排布；而 5.0 是动态宽度、10px 间距。
-另外 4.1 的库索引是 Wiring0 / Gates1 / Plexers2 / Arithmetic3 / Memory5 / I/O6 / Base9，
+4.1 官方保存的库索引常用 Wiring0 / Gates1 / Plexers2 / Arithmetic3 / Memory5 / I/O6 / Base9，
+但 `<lib name>` 只是映射键，手写 Memory4 / I/O5 / Base6 同样能加载；
 5.0 早期生成的工程用的是 Memory4 / I/O5 / Base8。
 
 这一层只描述"差异"，几何/布线/生成三处共用，避免各写一份常量后互相漂移。
@@ -45,7 +46,8 @@ PROFILES = {
         "label": "4.1",
         "version": "4.1.0",
         "note": "子电路符号固定 220 宽、端口 20px 间距（DefaultEvolutionAppearance）；"
-                "库索引 Memory5 / I/O6 / Base9；-t speed 无输出",
+                "官方库索引 Memory5 / I/O6 / Base9（name 是映射键，手写 0~6 也加载）；"
+                "-t speed 无输出",
         "libs": {"wire": "0", "gate": "1", "plexer": "2", "arith": "3",
                  "mem": "5", "io": "6", "base": "9"},
         "lib_decls": [("#Wiring", "0"), ("#Gates", "1"), ("#Plexers", "2"),

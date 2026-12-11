@@ -65,28 +65,41 @@ Logisim-evolution 是纯 Java Swing 桌面程序，没有任何脚本或网络�
 | 多拍仿真 | 逐拍推进，逐触发器/寄存器检测各自的时钟沿——同步与行波级联都算得对 |
 | 几何与交叉复核 | 生成/布线/解析统一按 5.0 源码公式；`selftest` 再用 Logisim 真值表做外部复核 |
 | 失败显性 | 寄存器 / 多路选择器 / 译码器 / 比较器已纳入网表；仍不认识的元件由 `circ_audit` 标 `partial` 并列出名字与位置，不再当作成功 |
-| 经验库 | 随包 163 条实测坑（`circ_kb` 可增补；技能里另有 A~K 组坑表，含 2.7.1 / 2.15）；含 3.2 存储器实战：RAM/ROM 几何、低位交叉、字节使能、connect 连通性盲区 |
+| 经验库 | 随包 171 条实测坑（`circ_kb` 可增补；技能里另有 A~K 组坑表，含 2.7.1 / 2.15 / 4.1 交通灯）；含 3.2 存储器实战：RAM/ROM 几何、低位交叉、字节使能、connect 连通性盲区 |
 | Java 桥 | 把 `CircuitAppearance` 等进程内 API 暴露成回环 NDJSON 命令，GUI 内实时改外观、截图、保存 |
 | 零依赖 | 纯 Python 标准库；Java 只在跑 Logisim 原生能力与外观编辑时需要 |
 
 ## 4.1 适配（jpackage 安装版）
 
-Logisim-evolution **4.1.0** 的门、触发器、分线器、寄存器、RAM/ROM 端口与 5.0 相同，
-但**子电路符号是另一套规则**：固定 220 宽、端口 20px 间距、锚点在右边缘第一个输出口，
+Logisim-evolution **4.1.0** 的门、分线器、寄存器、RAM/ROM 端口与 5.0 相同；
+触发器有两套外观（`classic` 才与 5.0 相同，默认的 `logisim_evolution` 是 60×60）；
+**子电路符号是另一套规则**：固定 220 宽、端口 20px 间距、锚点在右边缘第一个输出口，
 高度 `20*max(入,出)+20`。5.0 是动态宽度、10px 间距。直接套 5.0 公式会让子电路引脚全部错位。
 
 | 项 | 4.1 |
 |---|---|
 | 内核 jar | `D:/logisim4.1/app/logisim-evolution-4.1.0-all.jar`（Java 21） |
-| 库索引 | Wiring0 / Gates1 / Plexers2 / Arithmetic3 / Memory5 / I/O6 / Base9 |
+| 库索引 | 官方保存常用 Wiring0 / Gates1 / Plexers2 / Arithmetic3 / Memory5 / I/O6 / Base9；`name` 只是映射键，手写 0~6（Memory4/I/O5/Base6）也加载，先读文件自己的 `<lib>` 表 |
 | 引脚 | `<a name="type" val="output"/>` |
-| CLI | `-t table` / `-t stats` / `-w` / `-n` 可用；`-t speed` 无输出；新增 `-b <file>` 无头加载检查 |
+| CLI | `-t table` / `-t stats` / `-w` / `-n` 可用；`-t speed` 无输出；`-b <file>` 会起 GUI 挂住，脚本加载检查用 `circ41_check` |
 | MCP 入口 | 仍是 `logisim`（`LOGISIM_PROFILE=4.1` + `LOGISIM_JAR` 指向 4.1 jar），不新增第二个入口 |
 | 专用工具 | `circ41_check`（真机加载）、`circ41_ports`（真机端口/包围盒） |
 
+交通灯项目（双向独立预置 + 倒计时 + 黄闪）把这套规则复测了一遍，补了五条容易踩的：
+
+- **触发器外观二选一**：`classic` 与 `logisim_evolution` 端口完全不同，整图只用一套，
+  用 `circ41_ports factory="D Flip-Flop"` 逐脚核对。
+- **Register 的 EN 高有效**，`CLK(0,70)`、`CLR(30,90)` 分列；接反会导致计数器一直不动。
+- **比较 BCD 必须 `mode=unsigned`**，否则 9 被当成 −7；**4 位总线隧道必须 `width=4`**。
+- **拨码 + Splitter 的 `bit0` 是最低位**：标签 8/4/2/1 要 `bit0=0…bit3=3`。接反后电路能跑，
+  但拨 25 实际是 50，必须用数码管显示值回归。
+- **真实 MAIN 状态截图**：`G41Render` 只画静态初态；要拨好 DIP、推进时钟再截图，用
+  `CircuitState` + `Propagator.toggleClocks()` + `ComponentDrawContext.setShowState(true)`。
+
 几何档位由 `circuit_kit/vprofile.py` 统一管理；`circ_build` / `circ_audit` / `circ_sim`
 会按 `LOGISIM_PROFILE` 或 `.circ` 自身的 `source` 选规则。详细实测表见
-`skills/logisim-circuit-design/references/logisim41.md`。
+[`skills/.../references/logisim41.md`](skills/logisim-circuit-design/references/logisim41.md)，
+完整复盘见 [`traffic41-casebook.md`](skills/logisim-circuit-design/references/traffic41-casebook.md)。
 
 ## 安装
 
@@ -180,7 +193,7 @@ Python     : 3.12.4 (/usr/bin/python3)
 Java       : /usr/bin/java
 内核 jar   : ~/.logisim/logisim-evolution-5.0.0-all.jar
 经验库     : .../knowledge.json
-  条目数   : 163
+  条目数   : 171
   可写     : 是
 插件清单   : logisim-mcp 1.3.0（skills=1）
 生成/体检  : ok（悬空 0，冲突 0）
@@ -482,7 +495,7 @@ Java 桥是可选通道：没有 JDK、没有编译产物或启动失败时，`c
 │   ├── java/src/logisim/bridge/     Java 桥：BridgeMain / BridgeServer / Commands / LogisimAdapter / Edt / Json
 │   └── circuit_kit/                geometry / router / netlist / builder / audit / knowledge / appearance / logisim_bridge / circ271
 ├── runtime/bridge/                 编译产物 logisim-bridge.jar（gitignore）；会话状态与日志的兜底目录
-├── skills/logisim-circuit-design/  随包技能：SKILL.md + 18 份参考 + 50 个脚本 + 示例电路
+├── skills/logisim-circuit-design/  随包技能：SKILL.md + 19 份参考 + 50 个脚本 + 示例电路
 ├── tools/                          selftest / build_bridge / build_zip / install / sync_skill / check_release
 ├── docs/                           架构说明、插件规范、截图
 └── examples/                       可直接打开的示例电路（含两位 13 进制计数器）
@@ -502,6 +515,7 @@ Java 桥是可选通道：没有 JDK、没有编译产物或启动失败时，`c
 | `skills/.../references/pitfalls.md` | 实测坑表（A-L 组；J 组为 Logisim 2.7.1，K 组为 ITA 2.15，L 组为 ITA 2.16 的数码管/文本/GUI 键盘） |
 | `skills/.../references/cpu271-casebook.md` | 2.7.1 32 位 CPU 纠错复盘：DM 三错、ROM、验证链与 10 条语义坑 |
 | `skills/.../references/alu215-casebook.md` | 2.15 8 位 ALU（带比较器）复盘：结构、标志语义、16604 行验证、K12~K19 与布局压缩 |
+| `skills/.../references/traffic41-casebook.md` | 4.1 交通灯复盘：双向独立预置、倒计时、黄闪、双时钟、9 电路、8/8 断言、DIP 位序与真实 MAIN 状态截图 |
 
 ## 开发
 

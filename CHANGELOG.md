@@ -1,5 +1,20 @@
 # 更新记录
 
+## 未发布 — 4.1 交通灯实战补充
+
+- 新增 `references/traffic41-casebook.md`：双向独立预置十字路口交通灯复盘
+  （PRE/CNT/DET/FSM/DIV/LAMP、双时钟、四组拨码、六路灯光、8/8 断言、
+  真实 MAIN 状态截图流程）。
+- 经验库新增 8 条 4.1 坑（`v41-*`，总数 163→171）：触发器两套外观、
+  Register EN 高有效、Comparator 必须 unsigned、4 位隧道 `width=4`、
+  拨码+Splitter 位序（`bit0` 为 LSB）、Clock tick 换算、
+  无头带状态截图（反射 DIP + `toggleClocks` + `setShowState`）、
+  库索引 `name` 映射不固定。
+- 修正文档口径：4.1 触发器不是“必须 classic”，而是两套外观各有一套端口表；
+  `-b <file>` 会起 GUI 挂住，脚本加载检查统一用 `circ41_check`；
+  手写 0~6 库索引也能加载，不应按固定 5/6/9 批量改 `lib`。
+- README / SKILL.md 增加上述要点与 casebook 入口。
+
 ## 1.3.0 — 全量修复：2.7.1/2.15 几何与仿真、外观保端口、发布检查
 
 - `circ271` 门几何按版本与 `size` 重建：2.15/2.16 的 AND/OR `-30`、XOR `-40`、

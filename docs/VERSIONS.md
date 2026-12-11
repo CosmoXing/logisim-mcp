@@ -43,7 +43,8 @@ ver = detect("xxx.circ")  # -> '5.0' / '2.16' / '2.7.1'
 > 早前此表把 3.9 写成「门 size=40、输入口 x-20」，实为 2.7.1 的数值，已作废。
 > `source="5.0.0"` 的 `.circ` 可被 3.9 直接打开、无版本告警。
 >
-> **4.1 的差异只在子电路符号**：门 / 触发器 / 分线器 / 寄存器 / RAM / ROM 端口与 5.0 相同；
+> **4.1 的差异主要在子电路符号**：门 / 分线器 / 寄存器 / RAM / ROM 端口与 5.0 相同；
+> 触发器有两套外观（`classic` 与 5.0 相同，默认的 `logisim_evolution` 是 60×60）；
 > 子电路实例固定 220 宽、端口 20px 间距、锚点在东边第一个输出口（详见
 > `skills/logisim-circuit-design/references/logisim41.md`）。
 >
@@ -99,7 +100,8 @@ ver = detect("xxx.circ")  # -> '5.0' / '2.16' / '2.7.1'
    时序电路必须用 `ita_probe.py`（`-tty table` 只能跑组合）。
 4. **3.9** → 几何与 5.0 实测一致，`versions.get("3.9")` 直接路由到 5.0 实现；
    向量 CLI 与 5.0 相同：`-w <电路> <向量> <circ>`（两个版本实测都接受）。
-5. **4.1** → 门/触发器/分线器/寄存器同 5.0；只有**子电路符号**是 220 宽 / 20px 间距，
+5. **4.1** → 门/分线器/寄存器同 5.0；触发器按 `appearance` 选 `classic` 或
+   `logisim_evolution` 的端口表；**子电路符号**是 220 宽 / 20px 间距。
    生成时用 `LOGISIM_PROFILE=4.1`，真机校验用 `circ41_check` / `circ41_ports`。
 6. **4.0** → 几何与 5.0 完全一致；只有文件格式不同（`source=4.0.0`、库索引
    Wiring0/Gates1/Memory2/I/O3/Base4、toolbar 的 `<tool>` 必须带 `lib` 属性）。

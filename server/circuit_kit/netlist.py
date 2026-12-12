@@ -40,6 +40,23 @@ TFF_PORTS = {"T": (-40, 20), "CLK": (-40, 0), "Q": (0, 0), "NQ": (0, 20),
 REGISTER_PORTS = {"D": (0, 30), "en": (0, 50), "clk": (0, 70), "clr": (30, 90),
                   "Q": (60, 30)}
 REGISTER_BODY = (0, 0, 60, 90)
+
+# 5.0 实测（实验九 EXP9.circ 经真实引擎 -w 向量回归）：Adder 的 loc = 输出脚 S
+ADDER_PORTS = {"A": (-40, -10), "B": (-40, 10), "S": (0, 0),
+               "Cin": (-20, -20), "Cout": (-20, 20)}
+ADDER_BODY = (-40, -20, 0, 20)
+
+# Multiplexer(width=4, select=1)：in0(-30,-10) in1(-30,10) sel(-20,20) out(0,0)
+MUX2_PORTS = {"in0": (-30, -10), "in1": (-30, 10), "sel": (-20, 20), "out": (0, 0)}
+MUX2_BODY = (-30, -20, 0, 20)
+
+# ROM：端口与位宽无关；body 高度随位宽变化，addrWidth<=4 时 240x160（14/32 位 240x220）
+ROM_PORTS = {"A": (0, 10), "Q": (240, 60)}
+ROM_BODY = (0, 0, 240, 160)
+
+
+def rom_body(addr_w, data_w):
+    return (0, 0, 240, 160) if int(addr_w) <= 4 else (0, 0, 240, 220)
 COMPARATOR_PORTS = {"a": (-40, -10), "b": (-40, 10),
                     "gt": (0, -10), "eq": (0, 0), "lt": (0, 10)}
 COMPARATOR_BODY = (-40, -20, 0, 20)
@@ -260,7 +277,7 @@ SUPPORTED = {
     "Pin", "Splitter", "Tunnel", "Clock", "LED", "Ground", "Constant",
     "Hex Digit Display", "D Flip-Flop", "T Flip-Flop", "Text",
     "AND Gate", "OR Gate", "NOT Gate", "NAND Gate", "NOR Gate", "XOR Gate", "XNOR Gate",
-    "Multiplexer", "Decoder", "Register", "Comparator", "7-Segment Display",
+    "Multiplexer", "Decoder", "Register", "Comparator", "7-Segment Display", "Adder",
 }
 
 # I/O 库 7 段数码管：每个段脚 1 位；decimalPoint=true 时多一个 dp 脚
@@ -286,6 +303,8 @@ def output_ports(kind, nets=None):
         return [k for k in (nets or {}) if k.startswith("out")]
     if kind == "Comparator":
         return ["gt", "eq", "lt"]
+    if kind == "Adder":
+        return ["S", "Cout"]
     if kind in ("Clock", "Ground", "Constant"):
         return ["p"]
     return []
@@ -488,6 +507,8 @@ class Sim:
             return REGISTER_PORTS
         if n == "Comparator":
             return COMPARATOR_PORTS
+        if n == "Adder":
+            return ADDER_PORTS
         if n == "7-Segment Display":
             pts = dict(SEG7_PORTS)
             if str(c.attrs.get("decimalPoint", "true")).lower() in ("false", "0"):
@@ -555,6 +576,9 @@ class Sim:
         if n == "Comparator":
             w = int(c.attrs.get("width", 1))
             return {"a": w, "b": w, "gt": 1, "eq": 1, "lt": 1}
+        if n == "Adder":
+            w = int(c.attrs.get("width", 1))
+            return {"A": w, "B": w, "S": w, "Cin": 1, "Cout": 1}
         return {}
 
     # -------- 仿真
@@ -668,6 +692,9 @@ class Sim:
                     continue
                 if kind == "Comparator":
                     self._eval_comparator(new, lf)
+                    continue
+                if kind == "Adder":
+                    self._eval_adder(new, lf)
                     continue
                 if kind == "Register":
                     self._write(new, nets["Q"], self.reg[i])
@@ -802,6 +829,22 @@ class Sim:
                 self._write(new, net, (bad,))
             else:
                 self._write(new, net, (1 if int(name[3:]) == idx else 0,))
+
+    def _eval_adder(self, new, lf):
+        """Adder：S = A + B + Cin（mod 2^w），Cout = 进位。任一位 E/U 则输出整体 E/U。"""
+        w = lf["w"].get("A", 1)
+        nets = lf["nets"]
+        a, ea = self._to_int(self._get(nets["A"]), w, "unsigned")
+        b, eb = self._to_int(self._get(nets["B"]), w, "unsigned")
+        c, ec = self._to_int(self._get(nets["Cin"]), 1, "unsigned")
+        bad = ea or eb or ec
+        if bad:
+            for name, width in (("S", w), ("Cout", 1)):
+                self._write(new, nets[name], (bad,) * width)
+            return
+        total = a + b + c
+        self._write(new, nets["S"], self._fit(tuple((total >> i) & 1 for i in range(w)), w))
+        self._write(new, nets["Cout"], ((total >> w) & 1,))
 
     def _eval_comparator(self, new, lf):
         w = lf["w"].get("a", 1)

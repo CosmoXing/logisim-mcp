@@ -1,6 +1,6 @@
 ---
 name: logisim-circuit-design
-description: 用代码生成、检查和验证 Logisim（5.0 / 4.1 / 4.0 / 3.9 / 2.7.1 / ITA 2.15·2.16）(.circ) 数字电路。适用于门级作业（计数器、分频器、寄存器、加法器、译码器、状态机）、8 位总线级电路（原码乘法器、ALU、移位寄存器）、64KB ROM/RAM 与低位交叉存储器、32 位 CPU 与 3072×32 数据存储器（DM）、分层子电路设计与子电路展平（paste/canonicalize）、「只许门电路和触发器、不许用现成芯片/隧道」这类限制，以及 .circ 打不开、显示 E/U、位宽冲突、模块引脚接不上、布线短接的排障。内含 171 条实战坑表（pitfalls A-M 组 + knowledge.json 的 ita 79 / g39 31 / v41 23 三组，`circ_kb search` 可检索）、27 个 MCP 工具（生成/体检/仿真/几何/外观/经验库，见第 4 节）、确定性布线工具（lib8/route8）、时序向量封装（sim，<set><seq>）、GUI 截图工具（gui.py）与 5.0 端口坐标表；2.7.1 用 circ271_check / circ271_sim / circ271_ports；ITA 2.15 用 scripts/v215/board215.py 构建 + ita_probe 验证；3.9 用 circ39_check / circ39_save / circ39_run / circ39_debug（3.9 本体内核无头探针，含 overlap 共线重叠扫描）；4.0 用 circ40_check / circ40_ports / circ40_save（几何同 5.0，库索引 0~4）；4.1 用 circ41_check / circ41_ports（子电路固定 220 宽、20px 间距；触发器两套外观、拨码分线器位序、真实 MAIN 状态截图见 references/traffic41-casebook.md）。关键词：交通灯、倒计时、拨码开关、状态截图、logisim、logisim-evolution、logisim 4.1、logisim 4.0、logisim 3.9、无头探针、WireRepair、共线重叠、多驱动、logisim 2.7.1、logisim 2.15、logisim 2.16、Logisim-ITA、.circ、数字电路、电路作业、加法器、半加器、全加器、8位ALU、运算器、比较器、移位器、标志位、先行进位、CLA74182、16位加法器、可控加减、溢出标志、乘法器、原码乘法、计数器、模13、八进制、触发器、时序电路、真值表、测试向量、子电路、展平、分线器、数码管、模块外观、restart、netlist、确定性布线、RAM、ROM、存储器、低位交叉、字节使能、64KB、CPU、DM、数据存储器、3×1024×32、字对齐、越界保护、哑终端、TTY、Keyboard、整机测试、CPU 封装、GB2312 点阵。
+description: 用代码生成、检查和验证 Logisim（5.0 / 4.1 / 4.0 / 3.9 / 2.7.1 / ITA 2.15·2.16）(.circ) 数字电路。适用于门级作业（计数器、分频器、寄存器、加法器、译码器、状态机）、8 位总线级电路（原码乘法器、ALU、移位寄存器）、64KB ROM/RAM 与低位交叉存储器、32 位 CPU 与 3072×32 数据存储器（DM）、分层子电路设计与子电路展平（paste/canonicalize）、「只许门电路和触发器、不许用现成芯片/隧道」这类限制，以及 .circ 打不开、显示 E/U、位宽冲突、模块引脚接不上、布线短接的排障。内含 172 条实战坑表（pitfalls A-M 组 + knowledge.json 的 ita 79 / g39 31 / v41 23 三组，`circ_kb search` 可检索）、28 个 MCP 工具（生成/体检/仿真/几何/外观/经验库/时序向量 seqtest，见第 4 节）、确定性布线工具（lib8/route8）、时序向量封装（sim，<set><seq>）、GUI 截图工具（gui.py）与 5.0 端口坐标表；2.7.1 用 circ271_check / circ271_sim / circ271_ports；ITA 2.15 用 scripts/v215/board215.py 构建 + ita_probe 验证；3.9 用 circ39_check / circ39_save / circ39_run / circ39_debug（3.9 本体内核无头探针，含 overlap 共线重叠扫描）；4.0 用 circ40_check / circ40_ports / circ40_save（几何同 5.0，库索引 0~4）；4.1 用 circ41_check / circ41_ports（子电路固定 220 宽、20px 间距；触发器两套外观、拨码分线器位序、真实 MAIN 状态截图见 references/traffic41-casebook.md）。关键词：交通灯、倒计时、拨码开关、状态截图、logisim、logisim-evolution、logisim 4.1、logisim 4.0、logisim 3.9、无头探针、WireRepair、共线重叠、多驱动、logisim 2.7.1、logisim 2.15、logisim 2.16、Logisim-ITA、.circ、数字电路、电路作业、加法器、半加器、全加器、8位ALU、运算器、比较器、移位器、标志位、先行进位、CLA74182、16位加法器、可控加减、溢出标志、乘法器、原码乘法、计数器、模13、八进制、触发器、时序电路、真值表、测试向量、子电路、展平、分线器、数码管、模块外观、restart、netlist、确定性布线、RAM、ROM、存储器、低位交叉、字节使能、64KB、CPU、DM、数据存储器、3×1024×32、字对齐、越界保护、哑终端、TTY、Keyboard、整机测试、CPU 封装、GB2312 点阵。
 ---
 
 # Logisim 电路设计
@@ -12,7 +12,7 @@ description: 用代码生成、检查和验证 Logisim（5.0 / 4.1 / 4.0 / 3.9 /
 | A. MCP 工具（推荐） | 要交付、要可验证、连线复杂 | `circ_build` / `circ_audit` / `circ_sim` / `circuit_truth_table` / `circ_appearance`；**2.7.1 用 `circ271_check` / `circ271_sim` / `circ271_ports`；3.9 迁移/无头验证用 `circ39_check` / `circ39_save` / `circ39_run` / `circ39_debug`；4.0 用 `circ40_check` / `circ40_ports` / `circ40_save`；4.1 用 `circ41_check` / `circ41_ports`** |
 | B2. 3.9 存储器作业 | 学生给的 3.2 类题目（RAM/ROM/字字节双模式） | `scripts/v39/gen32.py`（5 电路生成器）+ `circ39_check/save/run/debug` 验证 |
 | B3. 3.9 单周期 CPU | 课程给 3.1/3.3/3.4 部件，要拼 9 条指令整机 | `scripts/v39/gen_cpu39.py` 生成 + `scripts/v39/probe39.py` 无头验 6 个程序 |
-| B. 手写脚本 | 环境里没有 MCP、或只想微调一个文件 | `scripts/v50/logisim_gen.py` + `scripts/v50/router.py` + `scripts/v50/verify.py`；存储器用 `scripts/v50/mem_gen.py` |
+| B. 手写脚本 | 环境里没有 MCP、或只想微调一个文件 | `scripts/v50/logisim_gen.py` + `scripts/v50/router.py` + `scripts/v50/verify.py`；存储器用 `scripts/v50/mem_gen.py`；**数据通路（寄存器/加法器/选择器/ROM/数码管/LED/文字）与确定性布线 net()/path()、悬空端点自检 verify_ends() 用 `scripts/v50/kit8.py`**（`import kit8` 后 Board 直接带这些方法） |
 
 两条路的几何常量、布线规则、踩坑记录是同一套。先读第 1 节的版本前提，这是最容易翻车的地方。
 
@@ -250,13 +250,14 @@ python server/server.py --doctor      # 插件：报依赖与自检
 
 ## 4. 路径 A：MCP 工具
 
-### 4.0 工具总览（27 个，单一 `logisim` 入口）
+### 4.0 工具总览（28 个，单一 `logisim` 入口）
 
 换内核/档位**不改工具名**，只改 `LOGISIM_JAR` + `LOGISIM_PROFILE`。先 `logisim_info` 确认档位再动手。
 
 | 用途 | 工具 | 一句话 |
 |---|---|---|
 | 环境 | `logisim_info` | 版本 / jar / Java / 几何档位 / 无头能力；接入先跑这个 |
+| 时序验证 | `circ_seqtest` | 双工程（Clock/数码管/LED→引脚）+ `-w <set>/<seq>` 逐拍向量；`auto={inputs,cycles,expect}` 可自动展开 |
 | 读结构 | `circuit_summary` / `circuit_stats` | 列电路·引脚·元件·导线数 / Logisim `-t stats` 元件计数 |
 | 生成 | `circ_build` | **推荐**：声明式网表（pins/components/nets），自动布局+迷宫布线，落盘后自动体检 |
 | 生成（旧） | `circuit_build` | 早期隧道生成器（inputs/gates/outputs，门 1~3 输入）；兼容保留，新活别用 |
@@ -636,7 +637,7 @@ scripts/
 | `references/circ-format.md` | `.circ` XML 结构、库索引、组件属性、toolbar、版本差异 |
 | `references/verification.md` | CLI 参数、`.vec` 格式、用例设计、双工程策略、GUI 截图 |
 | `references/appearance.md` | 子电路外观：spec、自动排版、保端口/重排、保存校验 |
-| `references/pitfalls.md` | 实战坑表：A-G 组（4 位规模）+ H 组（8 位总线/展平/Windows 环境/外观与 GUI 自动化）+ I 组（存储器/工程头/connect 盲区）+ J 组（Logisim 2.7.1）+ K 组（Logisim-ITA 2.15，K1~K19 + K30~K60；K20~K29 见 controller215-casebook）+ L 组（Logisim-ITA 2.16：数码管端口/active 布尔/子电路 10px 端口/斜线 OOM/GUI 键盘）+ M 组（3.9 内核探针 / 5.0→3.9 迁移）；另有 171 条结构化坑在 `server/circuit_kit/knowledge.json`，用 `circ_kb search` 查 |
+| `references/pitfalls.md` | 实战坑表：A-G 组（4 位规模）+ H 组（8 位总线/展平/Windows 环境/外观与 GUI 自动化）+ I 组（存储器/工程头/connect 盲区）+ J 组（Logisim 2.7.1）+ K 组（Logisim-ITA 2.15，K1~K19 + K30~K60；K20~K29 见 controller215-casebook）+ L 组（Logisim-ITA 2.16：数码管端口/active 布尔/子电路 10px 端口/斜线 OOM/GUI 键盘）+ M 组（3.9 内核探针 / 5.0→3.9 迁移 / 实验九实测 M15：中文名改写、4 输入门端口、T 级联竞争、异步 CLR 时序、-w 静默失败）；另有 172 条结构化坑在 `server/circuit_kit/knowledge.json`，用 `circ_kb search` 查 |
 | `references/adder215-casebook.md` | 实验2「串行 + 快速加法器」2.15 实战：半加/全加/4位/8位可控加减、CLA、16 位级联、C15/C16 语义、验证矩阵 |
 | `references/alu215-casebook.md` | 实验3 8位 ALU（带比较器）2.15 实战：移位/比较/算术/逻辑、标志语义、16604 行验证、K12~K19 新坑、布局压缩记录 |
 | `scripts/v50/logisim_gen.py` | XML 生成器：pin / gate / sub / splitter / display / wire / project |

@@ -25,16 +25,26 @@ def gate_geom(kind, inputs):
         bonus = 10 if kind in ("XOR", "XNOR") else 0
         neg = 10 if kind in ("NAND", "NOR", "XNOR") else 0
         w = 50 + bonus + neg
-    h = max(10 * inputs, 50)
     if inputs == 1:
         pts = {"out": (0, 0), "a": (-w, 0)}
+        h = 50
     elif inputs == 2:
         pts = {"out": (0, 0), "a": (-w, -20), "b": (-w, 20)}
+        h = 50
+    elif inputs == 3:
+        pts = {"out": (0, 0), "a": (-w, -20), "b": (-w, 0), "c": (-w, 20)}
+        h = 50
     else:
-        top = -10 * (inputs - 1)
+        # 5.0 实测（circ_probe OR Gate inputs=4）：4 输入 -20/-10/+10/+20 —— 10px 间距、
+        # 偶数输入跳过 0 位；3 输入 -20/0/+20、2 输入 ∓20 保持不变。
+        # 旧的 -10*(n-1) 起步 + 20px 间距会让引线沿门左边框穿过真实引脚，造成隐性短接。
+        half = 10 * (inputs // 2)
+        ys = [y for y in range(-half, half + 1, 10)
+              if not (inputs % 2 == 0 and y == 0)]
         pts = {"out": (0, 0)}
         for i, nm in enumerate("abcdefgh"[:inputs]):
-            pts[nm] = (-w, top + 20 * i)
+            pts[nm] = (-w, ys[i])
+        h = 2 * half + 10
     return dict(body=(-w, -h // 2, 0, h // 2), ports=pts)
 
 

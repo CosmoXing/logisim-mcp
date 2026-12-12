@@ -200,7 +200,7 @@ Java       : /usr/bin/java
 网表仿真   : a=1,b=1 → y=1（应为 1）
 ```
 
-## 工具一览（27 个）
+## 工具一览（28 个）
 
 工具按 **Logisim 版本**分四组，**不要跨版本混用**（几何互不兼容）：
 
@@ -229,8 +229,9 @@ Java       : /usr/bin/java
 | `circ_geometry` | 查元件真实端口偏移 / 包围盒（5.0 源码 + 实测；支持 register / mux / decoder / comparator 等） |
 | `circ_probe` | 用 Java 桥让 Logisim 自己报任意元件的包围盒、端口坐标与位宽 |
 | `circ_audit` | 静态体检：悬空 / 多驱动 / 孤立 / 位宽冲突 / 断头线 / 重叠 |
-| `circ_sim` | 网表级多拍仿真，逐触发器/寄存器检测时钟沿 |
-| `circ_build` | 声明式多电路生成，迷宫布线，不使用隧道 |
+| `circ_sim` | 网表级多拍仿真，逐触发器/寄存器检测时钟沿；**已支持 Adder** |
+| `circ_seqtest` | 时序向量测试（双工程策略）：Clock/数码管/LED 自动换成引脚生成测试副本，再用 Logisim 本体 `-w <set>/<seq>` 逐拍验证；`auto={inputs,cycles,expect}` 一句话跑完 |
+| `circ_build` | 声明式多电路生成，迷宫布线，不使用隧道；元件新增 **REGISTER / ADDER / MUX / ROM / TEXT**（数据通路总线式电路一行网表即可） |
 | `circ_kb` | 经验库：list / search / add |
 | `circ_appearance` | 在运行中的 Logisim JVM 里编辑子电路外观：get / auto / apply / preview / save / reset / close |
 | `circ271_check` | **2.7.1 / ITA 2.15·2.16** 静态体检：按 2.7.1 实测几何/语义重建网表，查位宽、驱动、穿体、sel/en 接入方向 |

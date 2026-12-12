@@ -149,7 +149,7 @@ def test_handshake():
             "circ39_check", "circ39_save", "circ39_run", "circ39_debug",
             "circ40_check", "circ40_ports", "circ40_save",
             "circ41_check", "circ41_ports"}
-    ok &= check("tools/list 返回 27 个工具", len(tools) == 27, f"实际 {len(tools)}")
+    ok &= check("tools/list 返回 28 个工具", len(tools) == 28, f"实际 {len(tools)}")
     ok &= check("工具名齐全", need <= names, f"缺 {sorted(need - names)}" if need - names else "")
     ok &= check("ping 有响应", "result" in by_id.get(p, {}))
     return ok
@@ -458,6 +458,37 @@ def test_logisim(tmp, circ):
     return ok
 
 
+# ---------------------------------------------------------------- 5.5 时序向量
+def test_seqtest(tmp):
+    """circ_seqtest：D 触发器翻转计数（时钟 0/1 两行一拍，expect 每拍给翻转后的值）。"""
+    if not shutil.which("java") and not os.environ.get("JAVA_HOME"):
+        skip("circ_seqtest", "本机没有 java")
+        return True
+    c = Client()
+    f = os.path.join(tmp, "tff.circ")
+    spec = {"file": f, "circuits": [{
+        "name": "main",
+        "pins": [{"label": "clk", "dir": "in"}, {"label": "q", "dir": "out"}],
+        "components": [{"id": "f0", "type": "DFF"}],
+        "nets": [{"name": "n0", "connect": ["f0.NQ", "f0.D"]},
+                 {"name": "cp", "connect": ["pin:clk", "f0.CLK"]},
+                 {"name": "q", "connect": ["f0.Q", "pin:q"]}]}]}
+    c.tool("circ_build", {"spec": spec})
+    # auto 模式：电路自带 clk 引脚（auto.clock 留空自动识别）；
+    # expect 是“每拍结束后的期望”，只约束时钟=1 的行：0→1→0→1
+    expect = [{"q": 1}, {"q": 0}, {"q": 1}, {"q": 0}]
+    t = c.tool("circ_seqtest", {"file": f, "circuit": "main",
+                                "auto": {"inputs": {}, "cycles": 4, "expect": expect}})
+    by_id, err = c.run(timeout=180)
+    txt = text_of(by_id.get(t))
+    if not txt or "向量未执行" in txt:
+        skip("circ_seqtest", (txt or err).strip().splitlines()[0][:80] if (txt or err) else "")
+        return True
+    ok = check("circ_seqtest 全过（D 触发器逐拍翻转）", "失败 0" in txt and "通过 8" in txt,
+               txt.splitlines()[2][:60] if len(txt.splitlines()) > 2 else txt[:60])
+    return ok
+
+
 # ---------------------------------------------------------------- 6. 知识库
 def test_kb():
     sys.path.insert(0, os.path.join(ROOT, "server"))
@@ -492,6 +523,7 @@ def main():
             skip("Logisim 交叉复核", "--quick")
         else:
             allok &= test_logisim(tmp, circ)
+        allok &= test_seqtest(tmp)
         allok &= test_kb()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

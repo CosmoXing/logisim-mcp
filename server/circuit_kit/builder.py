@@ -19,9 +19,11 @@ from . import geometry, router, vprofile
 
 GATE_TYPES = {"AND", "OR", "NAND", "NOR", "XOR", "XNOR", "NOT"}
 SPECIAL = {"DFF", "TFF", "SPLITTER4", "SPLITTER4W", "SPLITTER3", "CLOCK", "LED", "DISPLAY", "SEG7",
-           "GROUND", "CONST", "DECODER3"}
+           "GROUND", "CONST", "DECODER3",
+           "REGISTER", "ADDER", "MUX", "ROM", "TEXT"}
 
-IN_PORTS = {"a", "b", "c", "d", "e", "f", "g", "h", "D", "T", "R", "S"}
+IN_PORTS = {"a", "b", "c", "d", "e", "f", "g", "h", "D", "T", "R", "S",
+            "en", "clk", "clr", "Cin", "sel", "A", "B"}
 OUT_PORTS = {"out", "Q", "NQ"}
 SKIP_FOR_DEPTH = {"CLK"}
 
@@ -78,6 +80,14 @@ def _port_width(port, comp, child_pins, pin_width=1):
         return 3 if port == "in" else 1
     if t == "DISPLAY":
         return 4
+    if t == "REGISTER":
+        return int(comp.get("width", 4)) if port in ("D", "Q") else 1
+    if t == "ADDER":
+        return int(comp.get("width", 4)) if port in ("A", "B", "S") else 1
+    if t == "MUX":
+        return int(comp.get("width", 4)) if port in ("in0", "in1", "out") else 1
+    if t == "ROM":
+        return int(comp.get("dataWidth", 4)) if port == "Q" else int(comp.get("addrWidth", 3))
     for p in child_pins:
         if p["label"] == port:
             return p["width"]
@@ -96,8 +106,16 @@ def _dir_of(port, comp, child_pins):
         return "out"
     if t == "DECODER3":
         return "out" if port.startswith("out") else "in"
-    if t in ("LED", "DISPLAY", "SEG7"):
+    if t in ("LED", "DISPLAY", "SEG7", "TEXT"):
         return "in"
+    if t == "REGISTER":
+        return "out" if port == "Q" else "in"
+    if t == "ADDER":
+        return "out" if port in ("S", "Cout") else "in"
+    if t == "MUX":
+        return "out" if port == "out" else "in"
+    if t == "ROM":
+        return "out" if port == "Q" else "in"
     if t in ("PIN",):
         return "in"
     for p in child_pins:
@@ -143,6 +161,10 @@ def _depth_of(cid, comps_by_id, nets, cache, stack=()):
                 if _dir_of(sport, scap, scap.get("_child_pins", [])) == "in":
                     continue
             except BuildError:
+                continue
+            if scap["_type"] == "REGISTER":
+                # 寄存器的输出是状态源，不再向它的数据输入回溯（否则带反馈的总线会被判组合环）
+                d = max(d, 1)
                 continue
             d = max(d, _depth_of(sid, comps_by_id, nets, cache, stack + (cid,)) + 1)
     cache[cid] = d
@@ -226,8 +248,10 @@ def build(spec, write=True):
         cache = {}
         depths = {}
         for comp in comps:
-            if comp["_type"] in GATE_TYPES or comp["_type"] in ("DFF", "TFF"):
+            if comp["_type"] in GATE_TYPES or comp["_type"] in ("DFF", "TFF", "ADDER", "MUX"):
                 depths[comp["id"]] = _depth_of(comp["id"], by_id, nets, cache)
+            elif comp["_type"] == "REGISTER":
+                depths[comp["id"]] = 0      # 寄存器是状态源，固定放第 0 列
         max_d = max(depths.values(), default=0)
         # 4.1 的子电路符号固定 220 宽，按 5.0 的 200 列宽排会和前一列的门体重叠；
         # 列距与行距都按档位放大，保证 220×20n 的框放得下。
@@ -242,7 +266,7 @@ def build(spec, write=True):
                 occupied.add((comp["_x"], comp["_y"]))
                 continue
             t = comp["_type"]
-            if t in GATE_TYPES or t in ("DFF", "TFF"):
+            if t in GATE_TYPES or t in ("DFF", "TFF", "ADDER", "MUX", "REGISTER"):
                 d = depths[comp["id"]]
                 x = 340 + col * d
                 key = ("col", d)
@@ -303,6 +327,25 @@ def build(spec, write=True):
                 comp["_ports"] = b.constant(loc, comp.get("value", 1), comp.get("width", 1))
             elif t == "DECODER3":
                 comp["_ports"] = b.decoder3(loc, int(comp.get("select", 3)))
+            elif t == "REGISTER":
+                comp["_ports"] = b.register(loc, comp.get("label") or comp["id"],
+                                            int(comp.get("width", 4)))
+            elif t == "ADDER":
+                comp["_ports"] = b.adder(loc, int(comp.get("width", 4)),
+                                         comp.get("label") or "")
+            elif t == "MUX":
+                comp["_ports"] = b.mux2(loc, int(comp.get("width", 4)),
+                                        comp.get("label") or "",
+                                        int(comp.get("select", 1)))
+            elif t == "ROM":
+                comp["_ports"] = b.rom(loc, int(comp.get("addrWidth", 3)),
+                                       int(comp.get("dataWidth", 4)),
+                                       str(comp.get("contents", "")),
+                                       comp.get("label") or "")
+            elif t == "TEXT":
+                comp["_ports"] = {}
+                b.text_note(loc, str(comp.get("text", "")),
+                            int(comp.get("size", 16)), bool(comp.get("bold", True)))
             elif t == "GROUND":
                 comp["_ports"] = {"p": b.ground(loc)}
             else:

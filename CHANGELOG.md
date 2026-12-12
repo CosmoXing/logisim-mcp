@@ -1,5 +1,25 @@
 # 更新记录
 
+## 未发布 — 实验九工具链：数据通路构件 + 时序向量测试
+
+- `circ_build` 新增元件类型 **REGISTER / ADDER / MUX / ROM / TEXT**（5.0 实测端口，
+  寄存器按状态源排布在第一列，带反馈的总线数据通路不再误判组合环）。
+- 新增工具 **`circ_seqtest`**：时序向量测试。把 Clock 换成输入引脚 CP、Hex Digit Display
+  换成 4 位输出引脚、LED 换成 1 位输出引脚生成 `*_seqtest.circ` 测试副本，
+  再用 Logisim 本体 `-w` 跑 `<set>/<seq>` 逐拍向量（`auto={inputs,cycles,expect}` 自动展开，
+  expect 是每拍结束后的期望，只约束时钟=1 的行）。
+- `circ_sim` 网表新增 **Adder** 支持（S=A+B+Cin，Cout 进位；带 E/U 传播）。
+- `circ_build`/`circ_audit` 不再把 Adder 当未知元件（原来数据通路电路体检只剩 partial）。
+- 修正 skill `lib8.gate_geom`：n≥4 输入门输入口是 10px 间距、偶数输入跳过 0
+  （4 输入 -20/-10/+10/+20）——旧公式会让引线沿门左边框穿过真实引脚造成隐性短接。
+- skill 新增 `scripts/v50/kit8.py`：数据通路构件库（Register/Adder/Mux2/ROM/HexDisp/LED/
+  Text/TFF/Splitter 实测几何）+ 确定性布线 `net()/path()` + 悬空端点自检 `verify_ends()`。
+- `references/dsl.md` / `geometry.md`（门 n≥4 规则、west+center 分线器、数据通路端口表）/
+  `pitfalls.md`（M15：实验九实测五坑）同步更新；knowledge.json 增补 adder4/register4/rom34
+  实测条目与 1 条新坑（171→172）。
+- 实战验证：实验九 EXP9.circ（总线式手动/跑马灯自动/ROM 自动三个电路）由生成器一键产出，
+  50 行 `-w` 时序向量全过；`tools/selftest.py` 50 项全过。
+
 ## 未发布 — 4.1 交通灯实战补充
 
 - 新增 `references/traffic41-casebook.md`：双向独立预置十字路口交通灯复盘

@@ -61,6 +61,7 @@ from circuit_kit import netlist as kit_net  # noqa: E402
 from circuit_kit import g40probe as kit_40  # noqa: E402
 from circuit_kit import v41probe as kit_41  # noqa: E402
 from circuit_kit import vprofile as kit_vp  # noqa: E402
+from circuit_kit import seqtest as kit_seq  # noqa: E402
 
 
 def _close_bridges():
@@ -81,7 +82,7 @@ def _esc(value):
     return _xml_escape(str(value), {'"': "&quot;", "'": "&apos;"})
 
 
-def _plugin_version(default="1.3.0"):
+def _plugin_version(default="1.4.0"):
     """作为插件运行时，版本号取自 .codebuddy-plugin/plugin.json；单文件运行时用默认值。"""
     here = os.path.dirname(os.path.abspath(__file__))
     for rel in ("../.codebuddy-plugin/plugin.json", ".codebuddy-plugin/plugin.json"):
@@ -929,6 +930,32 @@ TOOLS = [
         },
     },
     {
+        "name": "circ_seqtest",
+        "description": (
+            "时序向量测试（双工程策略）：把文件里的 Clock 换成输入引脚 CP、Hex Digit Display 换成 "
+            "4 位输出引脚、LED 换成 1 位输出引脚，生成 *_seqtest.circ 测试副本，再用 Logisim 本体 "
+            "`-w` 跑 <set>/<seq> 逐拍向量。适合验证计数器/状态机/带时钟的数据通路"
+            "（-w 单行向量只测组合逻辑；circ_sim 是网表近似，两者互补）。\n"
+            "用法一：给 header + rows（Logisim -w 原生格式，一拍 = 时钟 0/1 两行，无关输出写 <DC>）；"
+            "用法二：给 auto = {inputs:{...}, cycles:N, expect:[{...},...]} 自动展开成 0/1 行。"
+            "返回通过/失败行数、失败明细与副本里生成的引脚列名。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string", "description": "原始 .circ 路径（会生成 *_seqtest.circ 副本）"},
+                "circuit": {"type": "string", "description": "要测试的电路名"},
+                "header": {"type": "string", "description": "向量表头，如 \"D0 D1 CLK R[4] <set> <seq>\""},
+                "rows": {"type": "array", "items": {"type": "string"},
+                          "description": "向量行；一拍 = 时钟 0 一行 + 1 一行；无关输出写 <DC>"},
+                "auto": {"type": "object",
+                          "description": "不写 header/rows 时用：{inputs:{引脚:值}, cycles:N, expect:[{引脚:值},...], clock:时钟列名}；expect 是每拍结束后的期望，只约束时钟=1 的那一行"},
+                "twin": {"type": "string", "description": "测试副本输出路径（默认原名 + _seqtest.circ）"},
+            },
+            "required": ["file", "circuit"],
+        },
+    },
+    {
         "name": "circ_kb",
         "description": (
             "经验库：action=list 列出已知坑；action=search 按关键词查；action=add 追加一条新经验"
@@ -1763,6 +1790,76 @@ def call_tool(name, args):
                     if bad:
                         ok = False
         return ok, head
+
+    if name == "circ_seqtest":
+        f = os.path.abspath(args["file"])
+        if not os.path.isfile(f):
+            return False, f"文件不存在: {f}"
+        try:
+            twin, info = kit_seq.make_twin(f, args.get("twin"))
+        except (OSError, re.error) as exc:
+            return False, f"生成测试副本失败: {exc}"
+        circuit = args["circuit"]
+        header = args.get("header")
+        rows = args.get("rows") or []
+        auto = args.get("auto") or {}
+        vec = re.sub(r"\.circ$", "", twin) + "_t.vec"
+        if header:
+            pass
+        elif auto:
+            inputs = {str(k): v for k, v in (auto.get("inputs") or {}).items()}
+            keys = sorted(inputs)
+            expect = auto.get("expect") or []
+            clock = auto.get("clock") or (
+                info["clocks"][0] if len(info["clocks"]) == 1 else None)
+            if clock is None:
+                # 电路自带时钟引脚（clk/cp 等）时直接用
+                try:
+                    info_c = parse_circuit(f)
+                    tgt = next((c for c in info_c["circuits"] if c["name"] == circuit), None)
+                    for p_ in (tgt or {}).get("pins", []):
+                        if p_["direction"].startswith("输入") and \
+                                re.match(r"(?i)^(cp|clk|clock|ck)\d?$", p_["label"]):
+                            clock = p_["label"]
+                            break
+                except (OSError, ET.ParseError):
+                    pass
+            out_cols = sorted({k for e in expect for k in e})
+            header = " ".join(keys + ([clock] if clock else []) + out_cols + ["<set>", "<seq>"])
+            n = 0
+            for i in range(int(auto.get("cycles", 0))):
+                e = expect[i] if i < len(expect) else None
+                for clk in ("0", "1"):
+                    n += 1
+                    vals = [str(inputs[k]) for k in keys] + [clk]
+                    if clock is None:
+                        vals = [str(inputs[k]) for k in keys]
+                    # expect 是“这一拍结束后的期望”，只约束 clk=1 那行；
+                    # clk=0 行还没到边沿，统一写 <DC>
+                    if e is not None and clk == "1":
+                        vals += [str(e.get(k, "<DC>")) for k in out_cols]
+                    else:
+                        vals += ["<DC>"] * len(out_cols)
+                    rows.append(" ".join(vals + ["1", str(n)]))
+        if not header or not rows:
+            return False, ("需要 header + rows，或 auto={inputs, cycles, expect}；"
+                           f"测试副本 {twin} 已生成，时钟列可用: {info['clocks']}，"
+                           f"输出列可用: {info['displays'] + info['leds']}")
+        kit_seq.write_vec(vec, header, rows)
+        try:
+            ok, txt = run_logisim(["-w", circuit, vec, twin], timeout=300, headless=False)
+            ok_n, bad_n = kit_seq.parse_result(txt)
+            txt = _decode(txt) if isinstance(txt, bytes) else txt
+        except subprocess.TimeoutExpired:
+            return False, "向量执行超时"
+        head = f"测试副本: {twin}\n时钟列: {info['clocks']}  显示列: {info['displays']}  LED 列: {info['leds']}\n"
+        if ok_n is None:
+            return False, head + "向量未执行（列名不匹配或行数不对）：\n" + txt[:600]
+        head += f"通过 {ok_n}，失败 {bad_n}（共 {len(rows)} 行）"
+        fails = kit_seq._failures(txt)
+        if fails:
+            head += "\n失败明细:\n  " + "\n  ".join(fails)
+        return (bad_n == 0 and ok_n == len(rows)), head
 
     if name == "circ_appearance":
         return _circ_appearance(args)

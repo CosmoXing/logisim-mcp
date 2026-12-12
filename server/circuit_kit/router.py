@@ -13,9 +13,18 @@
 import heapq
 from xml.sax.saxutils import escape as _xml_escape
 
-from . import vprofile
+from . import geometry, netlist, vprofile
 
 GRID = 10
+
+REGISTER_PORTS = netlist.REGISTER_PORTS
+REGISTER_BODY = netlist.REGISTER_BODY
+ADDER_PORTS = netlist.ADDER_PORTS
+ADDER_BODY = netlist.ADDER_BODY
+MUX2_PORTS = netlist.MUX2_PORTS
+MUX2_BODY = netlist.MUX2_BODY
+ROM_PORTS = netlist.ROM_PORTS
+ROM_BODY = netlist.ROM_BODY
 
 
 def _esc(value):
@@ -270,6 +279,50 @@ class Board:
         self.all_ports.add((x // GRID, y // GRID))
         self.bodies.append((x - 8, y - 8, x + 8, y + 8))
         return (x, y)
+
+    def register(self, loc, label="", width=4):
+        """寄存器（Memory/Register，异步 clr）：D(0,30) en(0,50) clk(0,70) clr(30,90) Q(60,30)。"""
+        w = f'<a name="width" val="{int(width)}"/>' if int(width) != 1 else ""
+        lab = f'<a name="label" val="{_esc(label)}"/>' if label else ""
+        xml = (f'    <comp lib="{_lib("mem")}" loc="({loc[0]},{loc[1]})" name="Register">'
+               f'{w}<a name="trigger" val="rising"/>{lab}</comp>\n')
+        return self._add(xml, loc, dict(body=REGISTER_BODY, ports=REGISTER_PORTS))
+
+    def adder(self, loc, width=4, label=""):
+        """加法器（Arithmetic/Adder）：A(-40,-10) B(-40,10) S(0,0) Cin(-20,-20) Cout(-20,20)。"""
+        lab = f'<a name="label" val="{_esc(label)}"/>' if label else ""
+        xml = (f'    <comp lib="{_lib("arith")}" loc="({loc[0]},{loc[1]})" name="Adder">'
+               f'<a name="width" val="{int(width)}"/>{lab}</comp>\n')
+        return self._add(xml, loc, dict(body=ADDER_BODY, ports=ADDER_PORTS))
+
+    def mux2(self, loc, width=4, label="", select=1):
+        """多路选择器（Plexers/Multiplexer）：2^n 路，select=1 时 in0/in1。"""
+        lab = f'<a name="label" val="{_esc(label)}"/>' if label else ""
+        xml = (f'    <comp lib="{_lib("plexer")}" loc="({loc[0]},{loc[1]})" name="Multiplexer">'
+               f'<a name="width" val="{int(width)}"/><a name="select" val="{int(select)}"/>'
+               f'{lab}</comp>\n')
+        return self._add(xml, loc, dict(body=MUX2_BODY, ports=MUX2_PORTS))
+
+    def rom(self, loc, addr_w=3, data_w=4, contents="", label=""):
+        """标准 ROM（Memory/ROM）：A(0,10) Q(240,60)。contents 写 addr/data: a d + 值列表。"""
+        lab = f'<a name="label" val="{_esc(label)}"/>' if label else ""
+        body = ROM_BODY if int(addr_w) <= 4 else (0, 0, 240, 220)
+        xml = (f'    <comp lib="{_lib("mem")}" loc="({loc[0]},{loc[1]})" name="ROM">'
+               f'<a name="addrWidth" val="{int(addr_w)}"/><a name="dataWidth" val="{int(data_w)}"/>'
+               f'<a name="line" val="single"/><a name="misaligned" val="false"/>'
+               f'<a name="contents" val="{contents}"/>{lab}</comp>\n')
+        return self._add(xml, loc, dict(body=body, ports=ROM_PORTS))
+
+    def text_note(self, loc, s, size=16, bold=True):
+        """文字注释（Base/Text），无端口、不参与电气连接。"""
+        font = f"SansSerif bold {size}" if bold else f"SansSerif plain {size}"
+        self.comps.append(
+            f'    <comp lib="{_lib("base")}" loc="({loc[0]},{loc[1]})" name="Text">'
+            f'<a name="text" val="{_esc(s)}"/><a name="font" val="{font}"/>'
+            f'<a name="color" val="#000000"/><a name="halign" val="left"/>'
+            f'<a name="valign" val="base"/></comp>\n')
+        self._blocked_cache = None
+        return (loc[0], loc[1])
 
     def display(self, loc, label):
         x, y = loc

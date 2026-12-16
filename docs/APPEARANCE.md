@@ -32,7 +32,8 @@ python tools/build_bridge.py
 ```
 
   返回里的 `impact` 会给出受影响的父电路与导线数（移动端口会让这些导线端点脱开，需要重新布线）。
-- `apply` 接收完整 spec；`preview` 会切到 Appearance 视图并截图；`save` 先备份 `.bak-时间戳`，保存后校验 `appearance=custom`、`circ-port` 数 == Pin 数，并用 `java -jar … -t stats` 确认 Logisim 能重新加载。
+- `apply` 接收完整 spec；`preview` 会切到 Appearance 视图并截图；`save` 先校验 spec（XML 兜底路径同样先校验，非法 spec 不落盘），再备份 `.bak-时间戳`，保存后校验 `appearance=custom`、`circ-port` 数 == Pin 数，并用 `java -jar … -t stats` 确认 Logisim 能重新加载。
+- `auto` 默认沿用实时端口与 `<circ-anchor>`（4.1 的 `LogisimFile.write` 走 `getDeclaredMethods()+setAccessible`）；`dry_run=true` 只返回 spec，不启动 GUI；`reset` 支持 `logisim`/`classic`（GUI 另支持 `default_custom`）。校验框边/名称牌时按 `layout.x/y` 原点计算。
 
 ## 父电路回归（强制）
 

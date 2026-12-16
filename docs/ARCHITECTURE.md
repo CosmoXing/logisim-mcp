@@ -8,7 +8,8 @@ MCP 客户端通过 stdio 发 JSON-RPC，服务端把请求翻译成"读 XML / �
 ## 分层
 
 ```
-server.py                 24 个工具的定义与分发；jar/java 探测；调用 Logisim CLI
+server.py                 公共引擎（jar/java 探测、真值表/向量、外观、MCP 分派，共 28 工具）
+  └── version_tools/      按 Logisim 版本分开保存的工具定义+处理器：v50 / v271 / v39 / v41 / v40
   └── circuit_kit/
         geometry.py       元件端口偏移与包围盒（生成侧唯一数据源）
         router.py         10px 网格 A* 布线 + 元件发射 + 线段合并 + .circ 输出
@@ -72,7 +73,7 @@ spec(JSON) ──builder──▶ 元件布局 ──router──▶ 线段集�
 ## 为什么失败要显性
 
 早期版本遇到不认识的元件会返回空端口表，于是该元件"从网表里消失"，仿真照常给出一个看起来合理的结果——
-这是最危险的一类 bug。现在 `netlist.py` 会抛 `UnsupportedComponent`，体检返回 `verdict=unsupported`，
+这是最危险的一类 bug。现在 `netlist.py` 会抛 `UnsupportedComponent`，体检返回 `verdict=partial`，
 `circ_build` 遇到位宽不符直接拒绝并列出明细。
 
 同一原则体现在：

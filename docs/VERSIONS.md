@@ -53,16 +53,16 @@ ver = detect("xxx.circ")  # -> '5.0' / '2.16' / '2.7.1'
 
 ## 三、工具归属
 
-### MCP 服务器（`server/server.py`，27 个工具）
+### MCP 服务器（`server.py` + `server/version_tools/`，28 个工具；按版本分文件保存）
 
 | 前缀 | 版本 | 工具 |
 |---|---|---|
 | `circuit_*` | 5.0（老接口） | `truth_table` `test_vector` `verify` `stats` `summary` `build` `open_gui` |
-| `circ_*` | 5.0 | `geometry` `probe` `audit` `build` `sim` `appearance` `kb` |
-| `circ271_*` | **2.7.1 / 2.16** | `ports` `check` `sim` |
-| `circ39_*` | **3.9** | `check` `save` `run` `debug` |
-| `circ40_*` | **4.0** | `check` `ports` `save` |
-| `circ41_*` | **4.1** | `check` `ports` |
+| `circ_*` | 5.0（通用） | `geometry` `probe` `audit` `sim` `build` `seqtest` `appearance` `kb`；文件：`version_tools/v50.py` |
+| `circ271_*` | **2.7.1 / 2.16**（也兼容 2.15） | `ports` `check` `sim`；文件：`version_tools/v271.py` |
+| `circ39_*` | **3.9** | `check` `save` `run` `debug`；文件：`version_tools/v39.py` |
+| `circ40_*` | **4.0** | `check` `ports` `save`；文件：`version_tools/v40.py` |
+| `circ41_*` | **4.1** | `check` `ports`；文件：`version_tools/v41.py` |
 
 ### 库层（`server/circuit_kit/`）
 

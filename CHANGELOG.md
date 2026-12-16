@@ -1,6 +1,6 @@
 # 更新记录
 
-## 未发布 — 实验九工具链：数据通路构件 + 时序向量测试
+## 1.4.0 — 数据通路构件、时序向量、4.1 实战与全量复测修复
 
 - `circ_build` 新增元件类型 **REGISTER / ADDER / MUX / ROM / TEXT**（5.0 实测端口，
   寄存器按状态源排布在第一列，带反馈的总线数据通路不再误判组合环）。
@@ -18,9 +18,36 @@
   `pitfalls.md`（M15：实验九实测五坑）同步更新；knowledge.json 增补 adder4/register4/rom34
   实测条目与 1 条新坑（171→172）。
 - 实战验证：实验九 EXP9.circ（总线式手动/跑马灯自动/ROM 自动三个电路）由生成器一键产出，
-  50 行 `-w` 时序向量全过；`tools/selftest.py` 50 项全过。
+  50 行 `-w` 时序向量全过；`tools/selftest.py` 69 项全过。
 
-## 未发布 — 4.1 交通灯实战补充
+### 全量复测修复
+
+- **外观**：`validate` 判框边/名称牌补上 `layout.x/y` 原点偏移；`auto_layout` 保留模式沿用
+  实时 `<circ-anchor>`，均匀布局锚点落在右边缘第一个输出口；4.1 的 `LogisimFile.write`
+  改 `getDeclaredMethods()+setAccessible` 修复 GUI 保存；XML 兜底保存先校验 spec 再落盘
+  （非法 spec 不改文件）；`reset` 支持 `logisim/classic` 且拒绝未知 mode；`dry_run` 不再拉起 GUI。
+- **ROM**：补进 `netlist`（解析 `addr/data` 多行 contents、仿真、体检、包围盒）；
+  `router` 对 contents 做 XML 属性转义并把换行写成 `&#10;`；自动布局纳入列排布防压输出脚。
+- **多位向量**：`circuit_test_vector` 表头按位宽自动加 `[width]`；`circuit_verify` 把真值表
+  二进制与期望的整数/0x/二进制归一化比对；`circ_seqtest auto` 同样带 `[width]` 与多位格式化。
+- **多 LED**：`circ_sim` 快照单 LED 保持 `led`，多 LED 用 `led:<标签|序号>`；数码管重名/空标签
+  自动去重；`watch` 校验未知信号；`cycles` 上限 200000；DFF/TFF 的未知输入不再静默当 0。
+- **3.x / 2.x 版本守卫**：`circ_seqtest` 明确拒绝 3.x（`-w` 不支持 `<set>/<seq>/<DC>`，
+  改用 `circ39_run/circ_sim`）；`circ271_check/sim/ports` 拒绝非 2.7.x/2.15/2.16 文件；
+  `circ271_sim` 含未支持元件时标记 isError。
+- **生成与几何**：`circ_build` 缺 `file` 被拒、自动建目录、错误信息中文化；`MUX` 支持
+  `select>1`（2^n 路，`sel` 位宽随 select）；`circ_geometry` 支持 `and[2]/decoder[3]/
+  register[32]` 等方括号写法；修正 `assets/full-adder.circ` 的 10 处越界导线端点。
+- **版本分存**：MCP 工具定义与版本专属处理器拆到 `server/version_tools/`
+  （`v50.py` / `v271.py` / `v39.py` / `v40.py` / `v41.py`），`server.py` 只留公共引擎；
+  jar/启动器按 `logisim39_jar / logisim40_jar / logisim41_jar / logisim50_jar / jar`
+  分键保存，`doctor` 对失效配置告警；Java 桥响应 id 校验、超时断连重连、socket 不泄漏、
+  用户关窗后桥进程自动退出。
+- **经验库 / 文档 / 发布**：运行时 3 条 4.1 经验回流到随包 `knowledge.json`（172→175）；
+  README / SKILL / docs 数量口径统一（28 工具、69 项自检、175 条经验）；CHANGELOG 补 1.4.0
+  小节使 `check_release.py` 通过；`tools/selftest.py` 增加 19 项本轮回归（含 3.x 明确拒绝用例）。
+
+### 4.1 交通灯实战补充
 
 - 新增 `references/traffic41-casebook.md`：双向独立预置十字路口交通灯复盘
   （PRE/CNT/DET/FSM/DIV/LAMP、双时钟、四组拨码、六路灯光、8/8 断言、

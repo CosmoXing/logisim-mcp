@@ -464,6 +464,16 @@ def test_seqtest(tmp):
     if not shutil.which("java") and not os.environ.get("JAVA_HOME"):
         skip("circ_seqtest", "本机没有 java")
         return True
+    # 先确认内核版本：3.x 的 -w 不支持 <set>/<seq>/<DC>，应明确拒绝而不是静默跳过
+    info_client = Client()
+    ii = info_client.tool("logisim_info", {})
+    ib, _ = info_client.run(timeout=60)
+    info_txt = text_of(ib.get(ii))
+    ver = ""
+    try:
+        ver = json.loads(info_txt).get("版本", "")
+    except Exception:
+        pass
     c = Client()
     f = os.path.join(tmp, "tff.circ")
     spec = {"file": f, "circuits": [{
@@ -474,16 +484,18 @@ def test_seqtest(tmp):
                  {"name": "cp", "connect": ["pin:clk", "f0.CLK"]},
                  {"name": "q", "connect": ["f0.Q", "pin:q"]}]}]}
     c.tool("circ_build", {"spec": spec})
-    # auto 模式：电路自带 clk 引脚（auto.clock 留空自动识别）；
-    # expect 是“每拍结束后的期望”，只约束时钟=1 的行：0→1→0→1
     expect = [{"q": 1}, {"q": 0}, {"q": 1}, {"q": 0}]
     t = c.tool("circ_seqtest", {"file": f, "circuit": "main",
                                 "auto": {"inputs": {}, "cycles": 4, "expect": expect}})
     by_id, err = c.run(timeout=180)
     txt = text_of(by_id.get(t))
+    if ver.startswith("3."):
+        ok = check("3.x 上 circ_seqtest 明确拒绝", "需要 Logisim-evolution 4.x / 5.x" in txt and "不完整" not in txt,
+                   txt.replace("\n", " ")[:100])
+        return ok
     if not txt or "向量未执行" in txt:
-        skip("circ_seqtest", (txt or err).strip().splitlines()[0][:80] if (txt or err) else "")
-        return True
+        return check("circ_seqtest 执行失败（不再当 SKIP）", False,
+                     (txt or err).strip().splitlines()[0][:100] if (txt or err) else "")
     ok = check("circ_seqtest 全过（D 触发器逐拍翻转）", "失败 0" in txt and "通过 8" in txt,
                txt.splitlines()[2][:60] if len(txt.splitlines()) > 2 else txt[:60])
     return ok
@@ -501,6 +513,154 @@ def test_kb():
     data["pitfalls"] = [x for x in data["pitfalls"] if x.get("id") != "_selftest_probe"]
     kb._save(data)
     ok &= check("探针已清理", not any(x["id"] == "_selftest_probe" for x in kb.list_pitfalls()))
+    return ok
+
+
+
+# ---------------------------------------------------------------- 8. v1.4 修复回归
+def test_v14_fixes(tmp):
+    """覆盖本轮修复：外观校验/XML 保存、ROM、多位向量、多 LED、MUX、几何括号、版本守卫。"""
+    import hashlib
+    sys.path.insert(0, os.path.join(ROOT, "server"))
+    from circuit_kit import appearance as app  # noqa: E402
+
+    ok = True
+    pins = [{"label": "a", "at": "120,200", "x": 120, "y": 200, "dir": "in", "width": 1},
+            {"label": "y", "at": "740,200", "x": 740, "y": 200, "dir": "out", "width": 1}]
+    boxed = {"version": 1, "circuit": "main",
+             "layout": {"grid": 10, "x": 20, "y": 20, "width": 120, "height": 100,
+                        "nameplate": {"enabled": False}, "strict_ports": True},
+             "ports": [{"pin": "a", "pin_at": "120,200", "side": "left", "x": 20, "y": 20, "dir": "in"},
+                       {"pin": "y", "pin_at": "740,200", "side": "right", "x": 140, "y": 120, "dir": "out"}]}
+    ok &= check("validate 支持框体原点偏移（角落端口合法）",
+                app.validate({**boxed, "strict": True}, pins) == [])
+    outside = {**boxed, "strict": True,
+               "ports": [{"pin": "a", "pin_at": "120,200", "side": "left", "x": 0, "y": 50, "dir": "in"},
+                         {"pin": "y", "pin_at": "740,200", "side": "right", "x": 140, "y": 120, "dir": "out"}]}
+    ok &= check("validate 拒绝框外的 0 坐标端口",
+                any(e["code"] == "E_PORT_OFF_EDGE" for e in app.validate(outside, pins)))
+    plate = {"version": 1, "circuit": "main",
+             "layout": {"grid": 10, "x": 0, "y": 100, "width": 120, "height": 100,
+                        "nameplate": {"enabled": True, "height": 20}, "strict_ports": True},
+             "ports": [{"pin": "a", "pin_at": "120,200", "side": "left", "x": 0, "y": 180, "dir": "in"},
+                       {"pin": "y", "pin_at": "740,200", "side": "right", "x": 120, "y": 190, "dir": "out"}]}
+    ok &= check("validate 按布局偏移识别名称牌",
+                any(e["code"] == "E_PORT_IN_NAMEPLATE" for e in app.validate(plate, pins)))
+    spec_anchor = app.auto_layout(
+        [{"label": "a", "at": "120,200", "x": 120, "y": 200, "dir": "in", "width": 1},
+         {"label": "y", "at": "740,200", "x": 740, "y": 200, "dir": "out", "width": 1}],
+        "sub", {"preserve_port_positions": True},
+        current_ports=[{"label": "a", "at": "120,200", "x": 50, "y": 60, "dir": "in", "width": 1},
+                       {"label": "y", "at": "740,200", "x": 270, "y": 60, "dir": "out", "width": 1}],
+        current_anchor={"x": 270, "y": 60, "facing": "east"})
+    ok &= check("auto_layout 保留实时锚点",
+                spec_anchor["layout"]["anchor"]["x"] == 270
+                and spec_anchor["layout"]["anchor"]["y"] == 60
+                and app.validate(spec_anchor, pins) == [])
+
+    f_bus = os.path.join(tmp, "bus4fix.circ")
+    spec_bus = {"file": f_bus, "circuits": [{"name": "main",
+        "pins": [{"label": "d", "dir": "in", "width": 4}, {"label": "y", "dir": "out", "width": 4}],
+        "components": [], "nets": [{"name": "nd", "connect": ["pin:d", "pin:y"]}]}]}
+    f_rom = os.path.join(tmp, "romfix.circ")
+    spec_rom = {"file": f_rom, "circuits": [{"name": "main",
+        "pins": [{"label": "A", "dir": "in", "width": 3}, {"label": "Q", "dir": "out", "width": 4}],
+        "components": [{"id": "r1", "type": "ROM", "addrWidth": 3, "dataWidth": 4,
+                        "contents": "addr/data: 3 4\n3\n2\n4\n5\n6\n7\n8\n9"}],
+        "nets": [{"name": "nA", "connect": ["pin:A", "r1.A"]},
+                 {"name": "nQ", "connect": ["r1.Q", "pin:Q"]}]}]}
+    f_led = os.path.join(tmp, "ledfix.circ")
+    spec_led = {"file": f_led, "circuits": [{"name": "main",
+        "pins": [{"label": "a", "dir": "in"}, {"label": "b", "dir": "in"}],
+        "components": [{"id": "l1", "type": "LED", "at": [400, 200], "label": "L1"},
+                       {"id": "l2", "type": "LED", "at": [400, 320], "label": "L2"}],
+        "nets": [{"name": "na", "connect": ["pin:a", "l1.p"]},
+                 {"name": "nb", "connect": ["pin:b", "l2.p"]}]}]}
+    f_mux = os.path.join(tmp, "mux4fix.circ")
+    spec_mux = {"file": f_mux, "circuits": [{"name": "main",
+        "pins": [{"label": f"in{i}", "dir": "in", "width": 4} for i in range(4)]
+                + [{"label": "sel", "dir": "in", "width": 2}, {"label": "out", "dir": "out", "width": 4}],
+        "components": [{"id": "m1", "type": "MUX", "width": 4, "select": 2}],
+        "nets": [{"name": f"n{i}", "connect": [f"pin:in{i}", f"m1.in{i}"]} for i in range(4)]
+                + [{"name": "ns", "connect": ["pin:sel", "m1.sel"]},
+                   {"name": "no", "connect": ["m1.out", "pin:out"]}]}]}
+    f_bad_app = os.path.join(tmp, "bad_app_save.circ")
+    f_reset = os.path.join(tmp, "reset_mode.circ")
+    shutil.copyfile(os.path.join(ROOT, "examples", "half_adder.circ"), f_bad_app)
+    shutil.copyfile(os.path.join(ROOT, "examples", "half_adder.circ"), f_reset)
+    bad_spec = {"version": 1, "circuit": "main",
+                "layout": {"grid": 10, "x": 0, "y": 0, "width": 100, "height": 60,
+                           "nameplate": {"enabled": False}},
+                "ports": [{"pin": "a", "pin_at": "120,200", "side": "left", "x": 0, "y": 20, "dir": "in"}]}
+    digest_before = hashlib.sha256(open(f_bad_app, "rb").read()).hexdigest()
+
+    c = Client()
+    b_bus = c.tool("circ_build", {"spec": spec_bus})
+    v_bus = c.tool("circuit_verify", {"file": f_bus, "vectors": [{"d": 5, "y": 5}, {"d": "0x5", "y": "0101"}]})
+    tv_bus = c.tool("circuit_test_vector", {"file": f_bus, "circuit_name": "main",
+                                            "vectors": [{"d": 5, "y": 5}]})
+    b_rom = c.tool("circ_build", {"spec": spec_rom})
+    a_rom = c.tool("circ_audit", {"file": f_rom})
+    s_rom = c.tool("circ_sim", {"file": f_rom, "inputs": {"A": 3}, "watch": ["Q"]})
+    b_led = c.tool("circ_build", {"spec": spec_led})
+    s_led = c.tool("circ_sim", {"file": f_led, "inputs": {"a": 1, "b": 0}})
+    w_led = c.tool("circ_sim", {"file": f_led, "inputs": {"a": 1, "b": 0}, "watch": ["nope"]})
+    b_mux = c.tool("circ_build", {"spec": spec_mux})
+    s_mux = c.tool("circ_sim", {"file": f_mux, "inputs": {"in0": 1, "in1": 2, "in2": 4, "in3": 8, "sel": 3},
+                                "watch": ["out"]})
+    b_nofile = c.tool("circ_build", {"spec": {"circuits": [{"name": "main", "pins": [], "components": [], "nets": []}]}})
+    g_and = c.tool("circ_geometry", {"component": "and[2]"})
+    g_dec = c.tool("circ_geometry", {"component": "decoder[3]"})
+    g_reg = c.tool("circ_geometry", {"component": "register[32]"})
+    g271 = c.tool("circ271_check", {"file": os.path.join(ROOT, "examples", "and2.circ")})
+    a_full = c.tool("circ_audit", {"file": os.path.join(ROOT, "skills", "logisim-circuit-design",
+                                                        "assets", "full-adder.circ")})
+    bad_save = c.tool("circ_appearance", {"action": "save", "file": f_bad_app, "circuit": "main", "spec": bad_spec})
+    reset_c = c.tool("circ_appearance", {"action": "reset", "file": f_reset, "circuit": "main", "mode": "classic"})
+    dry = c.tool("circ_appearance", {"action": "auto", "file": f_reset, "circuit": "main", "dry_run": True})
+    dry_status = c.tool("circ_appearance", {"action": "status", "file": f_reset, "circuit": "main"})
+    by_id, _ = c.run(timeout=240)
+
+    def res(i):
+        return by_id.get(i) or {}
+
+    def msgtext(i):
+        return text_of(by_id.get(i))
+
+    def is_err(i):
+        return bool(res(i).get("result", {}).get("isError"))
+
+    ok &= check("多位 circuit_verify 整数/十六进制/二进制均可匹配", "通过 2，失败 0" in msgtext(v_bus), msgtext(v_bus)[:100])
+    ok &= check("多位 circuit_test_vector 表头带 [4] 并通过", "通过 1 / 失败 0" in msgtext(tv_bus), msgtext(tv_bus)[:100])
+    ok &= check("ROM 生成体检 ok", "体检: ok" in msgtext(b_rom), msgtext(b_rom)[:100])
+    ok &= check("ROM 审计 ok", "体检结论: ok" in msgtext(a_rom), msgtext(a_rom)[:100])
+    ok &= check("ROM 网表仿真 A=3 → Q=0101", "0101" in msgtext(s_rom), msgtext(s_rom)[:100])
+    ok &= check("多 LED 分别输出 led:L1 / led:L2", "led:L1" in msgtext(s_led) and "led:L2" in msgtext(s_led)
+                and msgtext(s_led).splitlines()[-1].endswith("0\t1\t0\t1\t0"), msgtext(s_led)[:120])
+    ok &= check("circ_sim 拒绝未知 watch 信号", is_err(w_led) and "不存在的信号" in msgtext(w_led), msgtext(w_led)[:100])
+    ok &= check("MUX select=2 可生成并仿真 out=1000", "体检: ok" in msgtext(b_mux) and "1000" in msgtext(s_mux),
+                (msgtext(b_mux) + " / " + msgtext(s_mux))[:120])
+    ok &= check("circ_build 缺 file 被拒", is_err(b_nofile) and "spec.file 必填" in msgtext(b_nofile),
+                msgtext(b_nofile)[:80])
+    try:
+        ga, gd, gr = json.loads(msgtext(g_and)), json.loads(msgtext(g_dec)), json.loads(msgtext(g_reg))
+        ok &= check("circ_geometry 方括号写法生效（and[2]/decoder[3]/register[32]）",
+                    ga.get("kind") == "AND" and gd.get("select") == 3 and gr.get("width") == 32,
+                    f"and={ga.get('kind')} dec={gd.get('select')} reg={gr.get('width')}")
+    except Exception as exc:
+        ok &= check("circ_geometry 方括号写法生效（and[2]/decoder[3]/register[32]）", False, str(exc))
+    ok &= check("circ271_check 拒绝非 2.x 文件", is_err(g271) and "只适用于" in msgtext(g271), msgtext(g271)[:100])
+    ok &= check("full-adder 资产体检 ok", "体检结论: ok" in msgtext(a_full), msgtext(a_full)[:100])
+    ok &= check("XML 外观非法 spec 被拒且不改文件",
+                is_err(bad_save) and "校验失败" in msgtext(bad_save)
+                and hashlib.sha256(open(f_bad_app, "rb").read()).hexdigest() == digest_before,
+                msgtext(bad_save)[:100])
+    reset_txt = open(f_reset, encoding="utf-8").read()
+    ok &= check("外观 reset 支持 mode=classic 并落盘", '"appearance": "classic"' in msgtext(reset_c)
+                and 'name="appearance" val="classic"' in reset_txt, msgtext(reset_c)[:100])
+    ok &= check("dry_run 不拉起 GUI（status 仍为 not running）",
+                "dry-run" in msgtext(dry) and "not running" in msgtext(dry_status),
+                msgtext(dry_status)[:100])
     return ok
 
 
@@ -525,6 +685,7 @@ def main():
             allok &= test_logisim(tmp, circ)
         allok &= test_seqtest(tmp)
         allok &= test_kb()
+        allok &= test_v14_fixes(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

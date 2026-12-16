@@ -56,7 +56,15 @@ REQUIRED = [
     "server/circuit_kit/vprofile.py",
     "server/circuit_kit/circ271.py",
     "server/circuit_kit/g39probe.py",
+    "server/circuit_kit/g40probe.py",
     "server/circuit_kit/v41probe.py",
+    "server/circuit_kit/seqtest.py",
+    "server/version_tools/__init__.py",
+    "server/version_tools/v50.py",
+    "server/version_tools/v271.py",
+    "server/version_tools/v39.py",
+    "server/version_tools/v40.py",
+    "server/version_tools/v41.py",
     "server/circuit_kit/versions/__init__.py",
     "server/java/src/logisim/bridge/BridgeMain.java",
     "server/java/src/logisim/bridge/LogisimAdapter.java",
@@ -96,6 +104,11 @@ SECRET_PATTERNS = [
     (re.compile(r"\bASUS\b"), "本机用户名"),
     (re.compile(r"\b(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b"), "疑似密钥"),
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "私钥"),
+]
+
+# 代码文件里不允许出现写死的盘符路径（文档里的安装位置示例不算）
+CODE_LOCAL_PATTERNS = [
+    (re.compile(r"[A-Za-z]:[/\\](?:app|logisim\d[\w.-]*)(?=[/\\\"'\s,;)]|$)"), "源码硬编码本机盘符路径"),
 ]
 
 TEXT_EXT = {".md", ".py", ".json", ".cmd", ".sh", ".yml", ".yaml", ".circ", ".txt", ".toml"}
@@ -177,7 +190,9 @@ def check_skill(manifest):
         elif name.group(1).strip() != os.path.basename(d):
             fail(f"技能 name({name.group(1).strip()}) 与目录名({os.path.basename(d)}) 不一致")
         for ref in re.findall(r"`((?:references|scripts|assets)/[^`]+)`", text):
-            if not os.path.isfile(os.path.join(d, ref)):
+            target = os.path.join(d, ref)
+            # 目录引用（如 scripts/v50/）也是合法引用：文件或目录存在即可
+            if not (os.path.isfile(target) or os.path.isdir(target)):
                 fail(f"{rel}/SKILL.md 引用了不存在的文件: {ref}")
     ok(f"技能检查完成（{len(manifest.get('skills') or [])} 个）")
 
@@ -214,8 +229,10 @@ def check_secrets():
             text = open(full, encoding="utf-8").read()
         except UnicodeDecodeError:
             continue
+        code_file = os.path.splitext(rel)[1].lower() in (".py", ".java", ".js", ".ts")
         for lineno, line in enumerate(text.splitlines(), 1):
-            for pat, label in SECRET_PATTERNS:
+            pats = SECRET_PATTERNS + (CODE_LOCAL_PATTERNS if code_file else [])
+            for pat, label in pats:
                 if pat.search(line):
                     fail(f"{rel}:{lineno} 含{label} → {line.strip()[:80]}")
                     hits += 1

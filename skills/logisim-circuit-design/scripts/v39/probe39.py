@@ -47,9 +47,13 @@ def find_jar() -> str | None:
                 v = cfg.get(key)
                 if v and os.path.exists(v):
                     return v
+    home = os.path.expanduser("~")
+    prog = os.environ.get("ProgramFiles", "C:/Program Files")
+    local = os.environ.get("LOCALAPPDATA", "")
     for cand in (
-        r"D:/logisim3.9/app/logisim-evolution-3.9.0-all.jar",
-        r"C:/Program Files/Logisim/logisim-evolution-3.9.0-all.jar",
+        os.path.join(home, "logisim3.9", "app", "logisim-evolution-3.9.0-all.jar"),
+        os.path.join(prog, "logisim-evolution", "app", "logisim-evolution-3.9.0-all.jar"),
+        os.path.join(local, "logisim3.9", "app", "logisim-evolution-3.9.0-all.jar"),
     ):
         if os.path.exists(cand):
             return cand

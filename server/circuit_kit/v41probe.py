@@ -6,7 +6,7 @@
 
 依赖：java + 4.1 的 all.jar（jpackage 安装包里的 app/logisim-evolution-4.1.0-all.jar）。
 定位顺序：LOGISIM41_JAR > logisim.local.json 的 logisim41_jar > LOGISIM_JAR(4.x) >
-          D:/logisim4.1/app/ > 常见安装位置。
+          用户目录 / Program Files / LOCALAPPDATA / <plugin>/runtime 等常见安装位置。
 
 注意：4.1 自带运行时是 Java 21，探针用 `javac --release 21` 编译，
       避免用 Java 26 编译出 4.1 JVM 跑不了的 class 版本。
@@ -41,12 +41,16 @@ def find_jar41() -> str:
                  os.environ.get("LOGISIM_JAR", "").strip()):
         if cand and os.path.isfile(cand) and "4.1" in os.path.basename(cand):
             return cand
+    home = os.path.expanduser("~")
+    prog = os.environ.get("ProgramFiles", "C:/Program Files")
+    local = os.environ.get("LOCALAPPDATA", "")
     roots = [
-        "D:/logisim4.1/app",
-        "C:/logisim4.1/app",
-        os.path.join(os.path.expanduser("~"), "logisim4.1", "app"),
-        os.path.join(os.environ.get("ProgramFiles", "C:/Program Files"), "logisim-evolution", "app"),
-        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "logisim-evolution", "app"),
+        os.path.join(home, "logisim4.1", "app"),
+        os.path.join(prog, "logisim4.1", "app"),
+        os.path.join(prog, "logisim-evolution", "app"),
+        os.path.join(local, "logisim4.1", "app"),
+        os.path.join(local, "Programs", "logisim-evolution", "app"),
+        os.path.join(PLUGIN_ROOT, "runtime"),
         PLUGIN_ROOT,
     ]
     for root in roots:
@@ -99,7 +103,7 @@ def _run(probe: str, args, timeout: int = 120) -> str:
     if not jar:
         raise RuntimeError(
             "未找到 Logisim 4.1 内核 jar：设 LOGISIM41_JAR，"
-            "或在 logisim.local.json 写 \"logisim41_jar\"，或安装到 D:/logisim4.1/app/")
+            "或在 logisim.local.json 写 \"logisim41_jar\"，或放到系统常见安装目录 / <plugin>/runtime/")
     _compile(jar)
     java = os.environ.get("JAVA_BIN") or "java"
     cp = jar + os.pathsep + BUILD_DIR

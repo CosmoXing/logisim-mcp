@@ -57,6 +57,34 @@ ROM_BODY = (0, 0, 240, 160)
 
 def rom_body(addr_w, data_w):
     return (0, 0, 240, 160) if int(addr_w) <= 4 else (0, 0, 240, 220)
+
+
+def parse_rom_contents(text, data_width=1):
+    """解析 ROM 的 contents 文本（`addr/data: a d` 后可换行或同行列十六进制值）。"""
+    mask = (1 << max(1, int(data_width))) - 1
+    mem, addr = {}, 0
+
+    def _add(tok):
+        nonlocal addr
+        try:
+            mem[addr] = int(tok, 16) & mask
+        except (TypeError, ValueError):
+            return
+        addr += 1
+
+    for line in str(text or "").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s.lower().startswith("addr/data"):
+            head = s.split(":", 1)[1].split() if ":" in s else []
+            # 约定前两个数是 addrWidth / dataWidth；同行剩余 token 才是数据
+            for tok in head[2:]:
+                _add(tok)
+            continue
+        for tok in s.split():
+            _add(tok)
+    return mem
 COMPARATOR_PORTS = {"a": (-40, -10), "b": (-40, 10),
                     "gt": (0, -10), "eq": (0, 0), "lt": (0, 10)}
 COMPARATOR_BODY = (-40, -20, 0, 20)
@@ -277,7 +305,7 @@ SUPPORTED = {
     "Pin", "Splitter", "Tunnel", "Clock", "LED", "Ground", "Constant",
     "Hex Digit Display", "D Flip-Flop", "T Flip-Flop", "Text",
     "AND Gate", "OR Gate", "NOT Gate", "NAND Gate", "NOR Gate", "XOR Gate", "XNOR Gate",
-    "Multiplexer", "Decoder", "Register", "Comparator", "7-Segment Display", "Adder",
+    "Multiplexer", "Decoder", "Register", "Comparator", "7-Segment Display", "Adder", "ROM",
 }
 
 # I/O 库 7 段数码管：每个段脚 1 位；decimalPoint=true 时多一个 dp 脚
@@ -305,6 +333,8 @@ def output_ports(kind, nets=None):
         return ["gt", "eq", "lt"]
     if kind == "Adder":
         return ["S", "Cout"]
+    if kind == "ROM":
+        return ["Q"]
     if kind in ("Clock", "Ground", "Constant"):
         return ["p"]
     return []
@@ -368,6 +398,10 @@ class Sim:
                     for i, lf in enumerate(self.leaves) if lf["kind"] == "Register"}
         self.reg_trigger = {i: str(lf["attrs"].get("trigger", "rising")).lower()
                             for i, lf in enumerate(self.leaves) if lf["kind"] == "Register"}
+        # ROM 内容按 leaf 索引缓存；内含 U/E 的地址按整体 U/E 输出
+        self.rom_mem = {i: parse_rom_contents(lf["attrs"].get("contents", ""),
+                                              lf["w"].get("Q", 4))
+                        for i, lf in enumerate(self.leaves) if lf["kind"] == "ROM"}
         # 时钟网：优先 Clock 组件，其次名字像时钟的根层引脚
         self.clk_net = None
         self.clk_drive = None
@@ -509,6 +543,8 @@ class Sim:
             return COMPARATOR_PORTS
         if n == "Adder":
             return ADDER_PORTS
+        if n == "ROM":
+            return ROM_PORTS
         if n == "7-Segment Display":
             pts = dict(SEG7_PORTS)
             if str(c.attrs.get("decimalPoint", "true")).lower() in ("false", "0"):
@@ -579,6 +615,9 @@ class Sim:
         if n == "Adder":
             w = int(c.attrs.get("width", 1))
             return {"A": w, "B": w, "S": w, "Cin": 1, "Cout": 1}
+        if n == "ROM":
+            return {"A": int(c.attrs.get("addrWidth", 3)),
+                    "Q": int(c.attrs.get("dataWidth", 4))}
         return {}
 
     # -------- 仿真
@@ -696,6 +735,9 @@ class Sim:
                 if kind == "Adder":
                     self._eval_adder(new, lf)
                     continue
+                if kind == "ROM":
+                    self._eval_rom(new, i, lf)
+                    continue
                 if kind == "Register":
                     self._write(new, nets["Q"], self.reg[i])
                     continue
@@ -710,7 +752,7 @@ class Sim:
                         q, nq = 1, 0
                     else:
                         q = self.ff[i]
-                        nq = 1 - q
+                        nq = q if q in ("U", "E") else 1 - q
                     self._write(new, nets["Q"], (q,))
                     self._write(new, nets["NQ"], (nq,))
                     continue
@@ -846,6 +888,17 @@ class Sim:
         self._write(new, nets["S"], self._fit(tuple((total >> i) & 1 for i in range(w)), w))
         self._write(new, nets["Cout"], ((total >> w) & 1,))
 
+    def _eval_rom(self, new, idx, lf):
+        """ROM：Q = contents[A]；A 含 U/E 时 Q 整体输出 U/E，越界地址输出 0。"""
+        w = lf["w"].get("Q", 4)
+        aw = lf["w"].get("A", 3)
+        addr, bad = self._to_int(self._get(lf["nets"]["A"]), aw, "unsigned")
+        if bad:
+            self._write(new, lf["nets"]["Q"], tuple(bad for _ in range(w)))
+            return
+        val = self.rom_mem.get(idx, {}).get(addr, 0)
+        self._write(new, lf["nets"]["Q"], tuple((val >> b) & 1 for b in range(w)))
+
     def _eval_comparator(self, new, lf):
         w = lf["w"].get("a", 1)
         mode = str(lf["attrs"].get("mode", "twosComplement"))
@@ -913,11 +966,15 @@ class Sim:
                         self.reg[i] = self._fit(self._get(lf["nets"].get("D")), w)
                 elif lf["kind"] == "D Flip-Flop":
                     d = self._bit(self._get(lf["nets"]["D"]))
-                    self.ff[i] = 1 if d == 1 else 0
+                    # D 浮空/冲突时保持未知，不能静默当 0 采样
+                    self.ff[i] = 1 if d == 1 else (0 if d == 0 else d)
                 else:
                     t = self._bit(self._get(lf["nets"]["T"]))
                     if t == 1:
-                        self.ff[i] ^= 1
+                        if isinstance(self.ff[i], int):
+                            self.ff[i] ^= 1
+                    elif t in ("U", "E"):
+                        self.ff[i] = t
             self._settle_stable(inputs)
             last = cur
 
@@ -968,9 +1025,28 @@ class Sim:
             if path == "r":
                 v = self.val.get(self.dsu.find(p))
                 out[lbl] = v if v is not None else ("U",)
-        for lf in self.leaves:
-            if lf["kind"] == "Hex Digit Display":
-                out["disp:" + lf["attrs"].get("label", "")] = self.val.get(lf["nets"]["p"], ("U",))
-            elif lf["kind"] == "LED":
-                out["led"] = self.val.get(lf["nets"]["p"], ("U",))
+        used = set()
+
+        def unique_key(prefix, label, fallback):
+            base = label.strip() if label else fallback
+            key = f"{prefix}:{base}"
+            n = 2
+            while key in used:
+                key = f"{prefix}:{base}_{n}"
+                n += 1
+            used.add(key)
+            return key
+
+        displays = [lf for lf in self.leaves if lf["kind"] == "Hex Digit Display"]
+        for i, lf in enumerate(displays):
+            key = unique_key("disp", lf["attrs"].get("label", ""), str(i + 1))
+            out[key] = self.val.get(lf["nets"]["p"], ("U",))
+        leds = [lf for lf in self.leaves if lf["kind"] == "LED"]
+        for i, lf in enumerate(leds):
+            # 单 LED 保持旧键 "led"；多 LED 用 led:<label> 区分，避免互相覆盖
+            if len(leds) == 1:
+                key = "led"
+            else:
+                key = unique_key("led", lf["attrs"].get("label", ""), str(i + 1))
+            out[key] = self.val.get(lf["nets"]["p"], ("U",))
         return out

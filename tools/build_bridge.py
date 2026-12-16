@@ -5,7 +5,7 @@
 用法：
     python tools/build_bridge.py                 # 有缓存就跳过
     python tools/build_bridge.py --force         # 强制重编
-    python tools/build_bridge.py --logisim D:/app/logisim-evolution-5.0.0-all.jar
+    python tools/build_bridge.py --logisim <path>/logisim-evolution-5.0.0-all.jar
 """
 
 from __future__ import annotations
@@ -60,12 +60,17 @@ def find_jar(explicit=None):
                 return cand
         except (OSError, ValueError):
             pass
+    home = os.path.expanduser("~")
+    prog = os.environ.get("ProgramFiles", "C:/Program Files")
+    progx = os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")
+    local = os.environ.get("LOCALAPPDATA", "")
     for pattern in (
         os.path.join(ROOT, "runtime", "*.jar"),
-        "D:/app/logisim-evolution-*-all.jar",
-        "C:/app/logisim-evolution-*-all.jar",
-        "C:/Program Files/logisim-evolution/app/*.jar",
-        "C:/Program Files (x86)/logisim-evolution/app/*.jar",
+        os.path.join(ROOT, "runtime", "logisim-evolution-*-all.jar"),
+        os.path.join(prog, "logisim-evolution", "app", "*.jar"),
+        os.path.join(progx, "logisim-evolution", "app", "*.jar"),
+        os.path.join(local, "Programs", "logisim-evolution", "app", "*.jar"),
+        os.path.join(home, ".logisim", "logisim-evolution-*-all.jar"),
     ):
         hits = sorted(glob.glob(pattern))
         if hits:

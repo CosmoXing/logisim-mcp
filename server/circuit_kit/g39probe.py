@@ -16,7 +16,7 @@ server/java/build/g39probe（源码或 jar 变化时重编）。运行依赖 jav
 
   * 环境变量 LOGISIM39_JAR
   * 或 logisim.local.json 的 "logisim39_jar"
-  * 或常见安装位置自动搜索（D:/logisim3.9/app/... 等）
+  * 或常见安装位置自动搜索（用户目录 / Program Files / LOCALAPPDATA / <plugin>/runtime）
 """
 
 from __future__ import annotations
@@ -45,12 +45,16 @@ def find_jar39() -> str:
         cand = ""
     if cand and os.path.isfile(cand):
         return cand
+    home = os.path.expanduser("~")
+    prog = os.environ.get("ProgramFiles", "C:/Program Files")
+    local = os.environ.get("LOCALAPPDATA", "")
     roots = [
-        os.path.join(os.path.expanduser("~"), "logisim3.9", "app"),
-        "D:/logisim3.9/app",
-        "C:/logisim3.9/app",
-        os.path.join(os.environ.get("ProgramFiles", "C:/Program Files"), "logisim3.9", "app"),
-        os.path.join(os.environ.get("LOCALAPPDATA", ""), "logisim3.9", "app"),
+        os.path.join(home, "logisim3.9", "app"),
+        os.path.join(prog, "logisim3.9", "app"),
+        os.path.join(prog, "logisim-evolution", "app"),
+        os.path.join(local, "logisim3.9", "app"),
+        os.path.join(local, "Programs", "logisim-evolution", "app"),
+        os.path.join(PLUGIN_ROOT, "runtime"),
         PLUGIN_ROOT,
     ]
     for root in roots:
@@ -95,7 +99,7 @@ def _run(probe: str, args: list, timeout: int = 120, env_extra: dict | None = No
         raise RuntimeError(
             "未找到 Logisim 3.9 内核 jar：设 LOGISIM39_JAR，"
             "或在 logisim.local.json 写 \"logisim39_jar\"，"
-            "或安装到 D:/logisim3.9/app/")
+            "或放到系统常见安装目录 / <plugin>/runtime/")
     java = os.environ.get("JAVA_BIN") or "java"
     _compile(jar)
     cp = jar + os.pathsep + BUILD_DIR

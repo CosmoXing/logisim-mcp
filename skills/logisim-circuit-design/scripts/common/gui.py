@@ -175,10 +175,16 @@ def open_circ(circ_path, jar=None, workdir=None):
             from sim import find_jar
             jar = find_jar()
         except ImportError:
-            for base in ("D:/app", "C:/app"):
-                if os.path.isdir(base):
+            home = os.path.expanduser("~")
+            prog = os.environ.get("ProgramFiles", "C:/Program Files")
+            for base in (os.environ.get("LOGISIM_JAR", ""), os.path.join(home, ".logisim"),
+                         os.path.join(prog, "logisim-evolution", "app")):
+                if base and os.path.isfile(base):
+                    jar = base
+                    break
+                if base and os.path.isdir(base):
                     hits = sorted(f for f in os.listdir(base)
-                                  if f.lower().startswith("logisim") and f.endswith(".jar"))
+                                  if f.lower().startswith("logisim-evolution-") and f.endswith("-all.jar"))
                     if hits:
                         jar = os.path.join(base, hits[-1])
                         break

@@ -65,7 +65,7 @@ Logisim-evolution 是纯 Java Swing 桌面程序，没有任何脚本或网络�
 | 多拍仿真 | 逐拍推进，逐触发器/寄存器检测各自的时钟沿——同步与行波级联都算得对 |
 | 几何与交叉复核 | 生成/布线/解析统一按 5.0 源码公式；`selftest` 再用 Logisim 真值表做外部复核 |
 | 失败显性 | 寄存器 / 多路选择器 / 译码器 / 比较器已纳入网表；仍不认识的元件由 `circ_audit` 标 `partial` 并列出名字与位置，不再当作成功 |
-| 经验库 | 随包 171 条实测坑（`circ_kb` 可增补；技能里另有 A~K 组坑表，含 2.7.1 / 2.15 / 4.1 交通灯）；含 3.2 存储器实战：RAM/ROM 几何、低位交叉、字节使能、connect 连通性盲区 |
+| 经验库 | 随包 175 条实测坑（`circ_kb` 可增补；技能里另有 A~K 组坑表，含 2.7.1 / 2.15 / 4.1 交通灯）；含 3.2 存储器实战：RAM/ROM 几何、低位交叉、字节使能、connect 连通性盲区 |
 | Java 桥 | 把 `CircuitAppearance` 等进程内 API 暴露成回环 NDJSON 命令，GUI 内实时改外观、截图、保存 |
 | 零依赖 | 纯 Python 标准库；Java 只在跑 Logisim 原生能力与外观编辑时需要 |
 
@@ -180,7 +180,7 @@ LOGISIM_JAR 环境变量
 
 ```bash
 python server/server.py --doctor     # 环境体检：python / java / jar / 知识库 / 清单
-python tools/selftest.py             # 49 项端到端回归（含失败路径与 Logisim 交叉复核）
+python tools/selftest.py             # 69 项端到端回归（含失败路径、版本守卫与 Logisim 交叉复核）
 python tools/check_release.py        # 开源发布检查：版本一致 / 无本机痕迹 / 打包内容
 ```
 
@@ -188,21 +188,25 @@ python tools/check_release.py        # 开源发布检查：版本一致 / 无�
 
 ```
 插件根目录 : .../logisim-mcp
-服务端版本 : logisim 1.3.0
+服务端版本 : logisim 1.4.0
 Python     : 3.12.4 (/usr/bin/python3)
 Java       : /usr/bin/java
 内核 jar   : ~/.logisim/logisim-evolution-5.0.0-all.jar
 经验库     : .../knowledge.json
-  条目数   : 171
+  条目数   : 175
   可写     : 是
-插件清单   : logisim-mcp 1.3.0（skills=1）
+插件清单   : logisim-mcp 1.4.0（skills=1）
 生成/体检  : ok（悬空 0，冲突 0）
 网表仿真   : a=1,b=1 → y=1（应为 1）
 ```
 
 ## 工具一览（28 个）
 
-工具按 **Logisim 版本**分四组，**不要跨版本混用**（几何互不兼容）：
+工具按 **Logisim 版本**分开保存与使用，**不要跨版本混用**（几何互不兼容）。各版本工具定义与专属处理器在独立文件：
+`server/version_tools/v50.py`（5.0/通用 16 个）、`v271.py`（2.7.1/ITA 3 个）、`v39.py`（3.9 4 个）、`v41.py`（4.1 2 个）、
+`v40.py`（4.0 3 个）；探针源码/产物各自分目录（`server/java/src/g3*probe` → `server/java/build/g3*probe`），
+技能脚本在 `scripts/{v50,v215,v271,v39}`，内核路径在 `logisim.local.json` 分键保存
+（`jar` / `logisim50_jar` / `logisim41_jar` / `logisim40_jar` / `logisim39_jar`）。
 
 | 前缀 | 版本 | 数量 | 说明 |
 |---|---|---|---|
@@ -230,10 +234,10 @@ Java       : /usr/bin/java
 | `circ_probe` | 用 Java 桥让 Logisim 自己报任意元件的包围盒、端口坐标与位宽 |
 | `circ_audit` | 静态体检：悬空 / 多驱动 / 孤立 / 位宽冲突 / 断头线 / 重叠 |
 | `circ_sim` | 网表级多拍仿真，逐触发器/寄存器检测时钟沿；**已支持 Adder** |
-| `circ_seqtest` | 时序向量测试（双工程策略）：Clock/数码管/LED 自动换成引脚生成测试副本，再用 Logisim 本体 `-w <set>/<seq>` 逐拍验证；`auto={inputs,cycles,expect}` 一句话跑完 |
+| `circ_seqtest` | 时序向量测试（双工程策略，仅 4.x/5.x；3.x 明确拒绝）：Clock/数码管/LED 自动换成引脚生成测试副本，再用 Logisim 本体 `-w <set>/<seq>` 逐拍验证；`auto={inputs,cycles,expect}` 自动补 `[width]` 一句话跑完 |
 | `circ_build` | 声明式多电路生成，迷宫布线，不使用隧道；元件新增 **REGISTER / ADDER / MUX / ROM / TEXT**（数据通路总线式电路一行网表即可） |
 | `circ_kb` | 经验库：list / search / add |
-| `circ_appearance` | 在运行中的 Logisim JVM 里编辑子电路外观：get / auto / apply / preview / save / reset / close |
+| `circ_appearance` | 在运行中的 Logisim JVM 里编辑子电路外观：get / auto / apply / preview / save / reset / close / status；dry_run 不起 GUI，XML 保存先校验 |
 | `circ271_check` | **2.7.1 / ITA 2.15·2.16** 静态体检：按 2.7.1 实测几何/语义重建网表，查位宽、驱动、穿体、sel/en 接入方向 |
 | `circ271_sim` | **2.7.1 / ITA 2.15·2.16** 网表仿真：驱动输入 Pin → 打时钟 N 拍 → 读引脚 / Tunnel（DM、GRF 等原始元件电路） |
 | `circ271_ports` | **2.7.1 / ITA 2.15·2.16** 端口几何：Splitter 分支、门、RAM 五控制脚、Decoder/Mux 的实测坐标 |
@@ -456,13 +460,13 @@ java -Dfile.encoding=UTF-8 \
 三处目前是同源拷贝，改几何常量必须同步；只改一处会让生成、体检、仿真对不上。
 
 Java 桥是可选通道：没有 JDK、没有编译产物或启动失败时，`circ_appearance` 会报明确错误码或
-降级到 `mode="xml"`，其余 26 个工具完全不受影响。
+降级到 `mode="xml"`，其余 27 个工具完全不受影响。
 
 ## 兼容性
 
 | 项 | 支持 |
 |---|---|
-| Logisim-evolution | 5.0（默认，几何按 5.0 源码）／ 3.9（读写兼容，但端口坐标不同，见技能里的对照表） |
+| Logisim-evolution | 5.0（默认，几何按 5.0 源码）／ 4.1／ 4.0／ 3.9（各版本工具分存，见 `server/version_tools/` 与 `docs/VERSIONS.md`） |
 | Logisim 2.7.1 | 独立语义层 `circ271_check / circ271_sim / circ271_ports`（几何与语义按 2.7.1 实测） |
 | Python | 3.8+（CI 覆盖 3.9 与 3.12） |
 | 操作系统 | Windows / macOS / Linux（`.cmd` 与 `.sh` 启动器） |
@@ -470,7 +474,7 @@ Java 桥是可选通道：没有 JDK、没有编译产物或启动失败时，`c
 
 ## 已知限制
 
-- `-w` 不能验时序：Logisim 每行都重置状态。时序请用 `circ_sim`，或把触发器换成引脚做组合镜像。
+- `-w` 不能验时序：Logisim 每行都重置状态。时序请用 `circ_sim`，或用 `circ_seqtest`（仅 4.x/5.x 支持 `<set>/<seq>/<DC>`；3.x 会明确拒绝，请用 `circ39_run / circ_sim`）。
 - RAM 初值不随 `.circ` 保存：3.9 的 RAM 没有 contents 属性，运行前需 Edit Contents→Load Image；无头场景用 `Ram.getContents()` 预装。
 - `Simulator.tick()` 在无头环境会走 Swing（ComponentSelector/JTable）抛异常：测试副本请把 Clock 换成 clk 引脚手动打拍。
 - stdio 单线程：一次长真值表会挡住后续调用。这是 stdio 的常态，未引入线程池（会带来子进程回收问题）。
@@ -479,10 +483,11 @@ Java 桥是可选通道：没有 JDK、没有编译产物或启动失败时，`c
 - Java 桥需要图形环境：Logisim 的 `Main.main` 会创建 Swing 窗口，纯无头服务器上无法启动，
   这类环境请用 `mode="xml"`。
 - 只覆盖数字电路：模拟电路、Verilog/VHDL 综合不在范围内。
-- 5.0/4.1 的网表（`circ_audit` / `circ_sim`）不含 RAM/ROM、Adder/Shifter 等算术库元件；
-  存储器请用 2.7.1 的 `circ271_*`、3.9 的 `circ39_*`，或直接用 Logisim 本体验证。
+- 5.0/4.1 的网表（`circ_audit` / `circ_sim`）覆盖门 / 触发器 / Register / Adder / MUX / Decoder / Comparator / ROM / 数码管 / LED 等；
+  不含 RAM、Shifter 等其余算术/存储元件；RAM 请用 2.7.1 的 `circ271_*`、3.9 的 `circ39_*`，或直接用 Logisim 本体验证。
+- `circ271_*` 只接受 `source=2.7.x / 2.15 / 2.16` 的文件；3.9/4.x/5.x 文件会被直接拒绝并提示对应版本工具。
 - 2.7.1 工具只覆盖原始元件电路；子电路、算术库元件（Adder/Shifter/BitAdder）未建模，
-  整机级验证请用 2.7.1 引擎的 Java 侧仿真或先展平子电路。
+  整机级验证请用 2.7.1 引擎的 Java 侧仿真或先展平子电路；`circ271_sim` 遇到未支持元件会把结果标为 isError（不完整）。
 
 ## 目录结构
 
@@ -492,7 +497,8 @@ Java 桥是可选通道：没有 JDK、没有编译产物或启动失败时，`c
 ├── .mcp.json                       MCP 服务声明（stdio）
 ├── bin/                            启动器（自动定位 python）
 ├── server/
-│   ├── server.py                   27 个工具 + --doctor
+│   ├── server.py                   公共引擎 + MCP 主循环 + --doctor（28 个工具由 version_tools 分派）
+│   ├── version_tools/              按 Logisim 版本分开保存的工具定义+处理器：v50 / v271 / v39 / v41 / v40
 │   ├── java/src/logisim/bridge/     Java 桥：BridgeMain / BridgeServer / Commands / LogisimAdapter / Edt / Json
 │   └── circuit_kit/                geometry / router / netlist / builder / audit / knowledge / appearance / logisim_bridge / circ271
 ├── runtime/bridge/                 编译产物 logisim-bridge.jar（gitignore）；会话状态与日志的兜底目录
@@ -563,7 +569,7 @@ and saves are verified by reloading with `java -jar … -t stats`. Build it with
 ```bash
 python tools/install.py --mcp-only     # or register the bundled plugin marketplace
 python tools/build_bridge.py           # optional: build the Java bridge (JDK 21+)
-python tools/selftest.py               # 49 end-to-end checks
+python tools/selftest.py               # 69 end-to-end checks
 ```
 
 MIT licensed.

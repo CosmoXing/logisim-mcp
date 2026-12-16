@@ -62,6 +62,7 @@ from circuit_kit import g40probe as kit_40  # noqa: E402
 from circuit_kit import v41probe as kit_41  # noqa: E402
 from circuit_kit import vprofile as kit_vp  # noqa: E402
 from circuit_kit import seqtest as kit_seq  # noqa: E402
+from version_tools import TOOLS, dispatch as version_tool_dispatch  # noqa: E402
 
 
 def _close_bridges():
@@ -137,28 +138,50 @@ def _local_config():
         return {}
 
 
+def _configured_jar_paths():
+    """本机配置/环境变量里显式指定的各版本内核路径（顺序：主 jar, 3.9, 4.0, 4.1, 5.0）。"""
+    cfg = _local_config()
+    items = [("jar", "默认", str(cfg.get("jar", "")).strip()),
+             ("logisim39_jar", "3.9", str(cfg.get("logisim39_jar", "")).strip()),
+             ("logisim40_jar", "4.0", str(cfg.get("logisim40_jar", "")).strip()),
+             ("logisim41_jar", "4.1", str(cfg.get("logisim41_jar", "")).strip()),
+             ("logisim50_jar", "5.0", str(cfg.get("logisim50_jar", "")).strip())]
+    envs = [("LOGISIM_JAR", "默认"), ("LOGISIM39_JAR", "3.9"), ("LOGISIM40_JAR", "4.0"),
+            ("LOGISIM41_JAR", "4.1"), ("LOGISIM50_JAR", "5.0")]
+    return items, [(k, label, os.environ.get(k, "").strip()) for k, label in envs]
+
+
+def jar_config_warnings():
+    """显式配置了却指向不存在文件的内核路径（find_jar 会静默回退，必须显式提示）。"""
+    cfg_items, env_items = _configured_jar_paths()
+    out = []
+    for key, label, path in env_items:
+        if path and not os.path.isfile(path):
+            out.append(f"环境变量 {key}({label}) 指向的文件不存在: {path}")
+    for key, label, path in cfg_items:
+        if path and not os.path.isfile(path):
+            out.append(f"logisim.local.json 的 \"{key}\"({label}) 指向的文件不存在: {path}")
+    return out
+
+
 def find_all_jars():
     """按优先级列出本机可用的 logisim 内核 jar（版本高的在前）。
 
-    顺序：LOGISIM_JAR > 本地配置 > 插件 runtime/ > 插件数据目录 > 系统安装位置 > 当前目录。
+    来源：环境变量/本地配置显式路径、插件 runtime/、插件数据目录、系统安装位置、用户目录、当前目录。
+    不写死任何本机盘符；各版本路径在 logisim.local.json 里用 logisim39_jar / logisim40_jar /
+    logisim41_jar / logisim50_jar / jar 分开保存。
     """
-    cfg = _local_config()
-    local_cfg = cfg.get("jar", "")
-    jar40 = str(cfg.get("logisim40_jar", "")).strip()
-    jar41 = str(cfg.get("logisim41_jar", "")).strip()
-    prog = os.environ.get("ProgramFiles", r"C://Program Files")
-    progx = os.environ.get("ProgramFiles(x86)", r"C://Program Files (x86)")
-    local_app = os.environ.get("LOCALAPPDATA", "")
+    cfg_items, env_items = _configured_jar_paths()
+    explicit = [p for _, _, p in env_items if p] + [p for _, _, p in cfg_items if p]
     data_dir = os.environ.get("CODEBUDDY_PLUGIN_DATA", "").strip()
+    prog = os.environ.get("ProgramFiles", "C:/Program Files")
+    progx = os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")
+    local_app = os.environ.get("LOCALAPPDATA", "")
     home = os.path.expanduser("~")
 
-    roots = [
-        LOGISIM_HOME_HINT,
-        os.path.dirname(local_cfg) if local_cfg else "",
-        os.path.dirname(jar40) if jar40 else "",
-        os.path.dirname(jar41) if jar41 else "",
-        "D:/logisim4.0/app",
-        "D:/logisim4.1/app",
+    roots = [LOGISIM_HOME_HINT]
+    roots += [os.path.dirname(p) for p in explicit if p]
+    roots += [
         os.path.join(PLUGIN_ROOT, "runtime"),
         os.path.join(data_dir, "runtime") if data_dir else "",
         os.path.join(prog, "logisim-evolution", "app"),
@@ -169,7 +192,7 @@ def find_all_jars():
         os.getcwd(),
     ]
     seen, out = set(), []
-    for pref in (local_cfg, jar41, jar40):
+    for pref in explicit:
         if pref and os.path.isfile(pref):
             real = os.path.abspath(pref)
             if real not in seen:
@@ -201,7 +224,7 @@ def find_java() -> str:
     jh = os.environ.get("JAVA_HOME", "").strip()
     if jh:
         cands += [os.path.join(jh, "bin", "java.exe"), os.path.join(jh, "bin", "java")]
-    prog = os.environ.get("ProgramFiles", r"C://Program Files")
+    prog = os.environ.get("ProgramFiles", "C:/Program Files")
     for vendor in ("Java", "Eclipse Adoptium", "Microsoft", "Zulu", "BellSoft", "Amazon Corretto"):
         base = os.path.join(prog, vendor)
         if os.path.isdir(base):
@@ -221,7 +244,7 @@ def find_launcher() -> str:
     """jpackage 启动器（带 GUI），用于 Open GUI。
 
     4.0/4.1 档位优先用 logisim.local.json 的 launcher40/launcher41，
-    其次 D:/logisim4.0/ 或 D:/logisim4.1/ 下的安装。
+    其次系统常见安装位置；找不到则退回 java -jar。
     """
     cfg = _local_config()
     prog = os.environ.get("ProgramFiles", r"C:\Program Files")
@@ -229,13 +252,11 @@ def find_launcher() -> str:
     if kit_vp.is_40():
         candidates += [
             str(cfg.get("launcher40", "")),
-            "D:/logisim4.0/logisim-evolution.exe",
             os.path.join(prog, "logisim-evolution", "logisim-evolution.exe"),
         ]
     if kit_vp.is_41():
         candidates += [
             str(cfg.get("launcher41", "")),
-            "D:/logisim4.1/logisim-evolution.exe",
             os.path.join(prog, "logisim-evolution", "logisim-evolution.exe"),
         ]
     candidates += [
@@ -394,6 +415,26 @@ def parse_circuit(path: str):
     return {"project_source": root.get("source", "?"), "circuits": circuits}
 
 
+def source_version(path: str) -> str:
+    """读取 .circ 头部的 <project source="..."> 版本串；读不到返回空串。"""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            m = re.search(r'<project[^>]*\bsource="([^"]*)"', fh.read(600))
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
+def _circ271_guard(path):
+    """circ271_* 只认识 Logisim 2.7.1 / ITA 2.15·2.16；对 3.9/4.x/5.x 文件直接拒绝。"""
+    src = source_version(path)
+    if src and not src.startswith(("2.7", "2.15", "2.16")):
+        return (f"circ271_* 只适用于 Logisim 2.7.1 / ITA 2.15·2.16；该文件 source={src}。"
+                f"对应版本请改用：3.9 → circ39_*，4.0 → circ40_*，4.1 → circ41_*，"
+                f"5.0/4.x 通用网表 → circ_audit / circ_sim")
+    return ""
+
+
 def dump_summary(info, path):
     lines = [f"文件: {path}", f"写入版本: {info['project_source']}"]
     for c in info["circuits"]:
@@ -457,10 +498,41 @@ def fmt_table(rows):
     return "\n".join(out)
 
 
+def main_pin_widths(path):
+    """返回主电路各引脚的位宽 {label: width}（用于多位向量/真值表归一化）。"""
+    info = parse_circuit(path)
+    circs = info["circuits"]
+    target = next((c for c in circs if c["name"] == "main"), circs[0] if circs else None)
+    if not target:
+        return {}
+    out = {}
+    for p in target["pins"]:
+        try:
+            out[p["label"]] = max(1, int(p.get("width") or 1))
+        except (TypeError, ValueError):
+            out[p["label"]] = 1
+    return out
+
+
+def _norm_cell(value, width=1):
+    """把真值表/期望值统一成可比较的标量：多位支持二进制串、十进制、0x 十六进制。"""
+    s = str(value).strip()
+    width = max(1, int(width or 1))
+    if width > 1:
+        if re.fullmatch(r"0[xX][0-9a-fA-F]+", s):
+            return int(s, 16)
+        if re.fullmatch(r"[01]+", s) and len(s) == width:
+            return int(s, 2)
+    if re.fullmatch(r"\d+", s):
+        return int(s)
+    return s
+
+
 def verify_table(file_path, vectors):
     """vectors: [{"in": {"a":0,...}, "out": {"y":1}}] 或 [{"a":0,"b":1,"y":0}, ...]
 
-    表头按信号名比对，位宽后缀（5.0.0 的 a[4]）会被忽略，所以 3.9 / 4.x / 5.x 都能用。
+    表头按信号名比对，位宽后缀（5.0.0 的 a[4]）会被忽略；多位引脚的值按位宽归一化
+    （真值表里的 0101 / 期望里的 5 或 0x5 视为同一值）。
     """
     file_path = os.path.abspath(file_path)
     if not os.path.isfile(file_path):
@@ -474,7 +546,10 @@ def verify_table(file_path, vectors):
         return False, raw
     header = rows[0]
     names = [base_name(h) for h in header]
-    table_rows = {tuple(r) for r in rows[1:]}
+    widths = main_pin_widths(file_path)
+    col_widths = [widths.get(nm, 1) for nm in names]
+    table_rows = {tuple(_norm_cell(r[i], col_widths[i]) for i in range(len(names)))
+                  for r in rows[1:] if len(r) >= len(names)}
     lines, passed, failed = [], 0, 0
     for vec in vectors:
         flat = {}
@@ -486,12 +561,13 @@ def verify_table(file_path, vectors):
         missing = [n for n in names if n not in flat]
         if missing:
             return False, f"期望值里缺少信号 {missing}"
-        key = tuple(str(flat[n]) for n in names)
+        key = tuple(_norm_cell(flat[n], widths.get(n, 1)) for n in names)
         if key in table_rows:
             passed += 1
         else:
             failed += 1
-            lines.append(f"  ✗ 期望 {dict(zip(names, key))} 不在真值表中")
+            shown = {n: flat[n] for n in names}
+            lines.append(f"  ✗ 期望 {shown} 不在真值表中")
     body = fmt_table(rows)
     summary = f"用例 {len(vectors)}：通过 {passed}，失败 {failed}"
     detail = "\n".join(lines) if lines else "  全部用例命中"
@@ -525,16 +601,30 @@ def run_test_vector(file_path, circuit_name, vectors):
     names = [p["label"] for p in circ["pins"]]
     if not names:
         return False, "该电路没有引脚"
-    widths = {p["label"]: int(p.get("width") or 1) for p in circ["pins"]}
+    widths = {}
+    for p in circ["pins"]:
+        try:
+            widths[p["label"]] = max(1, int(p.get("width") or 1))
+        except (TypeError, ValueError):
+            widths[p["label"]] = 1
 
     def fmt_value(n, v):
-        """多位引脚必须写成 0x 十六进制，否则 Logisim 报 Unexpected character。"""
-        if isinstance(v, str):
-            return v
+        """多位引脚必须写成 0x 十六进制（或等宽二进制），表头也必须带 [width]。"""
         w = widths.get(n, 1)
-        return f"0x{int(v):x}" if w > 1 else str(int(v))
+        if isinstance(v, str):
+            s = v.strip()
+            if s.lower().startswith("0x") or (w > 1 and re.fullmatch(r"[01]+", s) and len(s) == w):
+                return s
+            try:
+                v = int(s, 0)
+            except ValueError:
+                return s
+        if w > 1:
+            return f"0x{int(v):x}"
+        return str(int(v))
 
-    lines = [" ".join(names)]
+    header_names = [f"{n}[{widths.get(n, 1)}]" if widths.get(n, 1) > 1 else n for n in names]
+    lines = [" ".join(header_names)]
     for i, vec in enumerate(vectors, 1):
         flat = {}
         for k, v in vec.items():
@@ -737,511 +827,8 @@ def build_circuit(spec):
 # --------------------------------------------------------------------------
 # MCP 工具定义
 # --------------------------------------------------------------------------
-TOOLS = [
-    {
-        "name": "logisim_info",
-        "description": "探测本机 Logisim-evolution 版本、jar 路径、Java 运行时，以及可用的无头能力。接入后先调这个确认环境。",
-        "inputSchema": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "circuit_summary",
-        "description": "解析 .circ 文件（XML），列出所有电路、引脚（名称/输入输出/位宽）、元件与导线数量。用于在仿真前了解电路接口。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"file": {"type": "string", "description": ".circ 文件绝对路径"}},
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circuit_truth_table",
-        "description": (
-            "调用 Logisim 无头模式仿真，输出电路真值表。0/1 为确定值，U 为未知，E 为浮空/冲突（通常是漏接线）。"
-            "行数默认截断到 4096 行（max_rows 可调），输入超过 16 个会直接拒绝，避免指数爆炸。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string", "description": ".circ 文件绝对路径"},
-                "timeout": {"type": "integer", "description": "超时秒数，默认 180"},
-                "max_rows": {"type": "integer", "description": "真值表最多显示多少行，默认 4096"},
-            },
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circuit_verify",
-        "description": "把电路真值表与期望向量逐条比对，返回通过/失败明细。适合验证 AI 自己生成或修改的电路。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string"},
-                "vectors": {
-                    "type": "array",
-                    "description": '期望用例，如 [{"a":0,"b":1,"y":0}] 或 [{"in":{"a":0,"b":1},"out":{"y":0}}]',
-                    "items": {"type": "object"},
-                },
-            },
-            "required": ["file", "vectors"],
-        },
-    },
-    {
-        "name": "circuit_test_vector",
-        "description": (
-            "用 Logisim-evolution 的原生测试向量引擎跑用例（-w，3.9 与 5.0 都支持，解析顺序相同），"
-            "返回通过/失败计数与失败明细。"
-            "注意：实测 -w 每一行都从初始状态重新求值，因此**只能验证组合逻辑**；"
-            "时序电路请用 circ_sim（网表仿真）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string"},
-                "circuit_name": {"type": "string", "description": "电路名，默认 main"},
-                "vectors": {
-                    "type": "array",
-                    "description": '用例列表，如 [{"a":0,"b":1,"s":1,"cout":0}]',
-                    "items": {"type": "object"},
-                },
-            },
-            "required": ["file", "vectors"],
-        },
-    },
-    {
-        "name": "circuit_stats",
-        "description": "调用 Logisim 统计电路元件（引脚/门/导线等）数量，用于快速评估复杂度。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"file": {"type": "string"}},
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circuit_build",
-        "description": (
-            "按网表生成可被 Logisim 打开的 .circ 文件（自动布局布线）。"
-            "spec 示例：{\"file\":\"D:/x.circ\",\"inputs\":[\"a\",\"b\"],"
-            "\"gates\":[{\"id\":\"g1\",\"type\":\"XOR\",\"inputs\":[\"a\",\"b\"]}],"
-            "\"outputs\":[{\"name\":\"y\",\"from\":\"g1\"}]}；门类型支持 AND/OR/NAND/NOR/XOR/XNOR/NOT，每门 1~3 输入。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {"spec": {"type": "object", "description": "网表定义，含 file/inputs/gates/outputs"}},
-            "required": ["spec"],
-        },
-    },
-    {
-        "name": "circuit_open_gui",
-        "description": "用 Logisim 图形界面打开电路（供人工编辑）。注意：GUI 打开后本工具立即返回，不会阻塞。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"file": {"type": "string"}},
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ_geometry",
-        "description": (
-            "查询元件真实端口偏移与包围盒（v5.0 probe_component 实测，数据源 knowledge.json）。"
-            "component 支持 gate/and[2]/or/not/nand/xor/xnor、dff/tff、splitter[4][west]、"
-            "mux[4|4:1]、decoder[3]、register[32]、comparator[3]、ram8/rom32/bitextender、"
-            "pin/constant/tunnel/clock/led/ground/sub；"
-            "留空返回全表。select 表示选择位宽（n 位 → 2^n 路），width 表示数据位宽。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "component": {"type": "string", "description": "元件名，可省略"},
-                "select": {"type": "integer", "description": "mux/decoder 的选择位宽（可选）"},
-                "width": {"type": "integer", "description": "register/comparator/mux 的数据位宽（可选）"},
-            },
-        },
-    },
-    {
-        "name": "circ_probe",
-        "description": (
-            "用 Logisim 自身的 Java 桥探测任意元件的真实几何：包围盒、端口坐标/位宽、属性表。"
-            "component 留空则列出所有已加载库与元件名。首次调用会打开 Logisim GUI 会话（可复用）。"
-            "circ_geometry 只覆盖常用元件，TTL/算术库等冷门元件用这个。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string", "description": ".circ 文件绝对路径（用于加载库）"},
-                "component": {"type": "string", "description": "元件名，如 Register/Comparator；留空列库"},
-                "lib": {"type": "string", "description": "库名/显示名（可选，重名时用）"},
-                "attrs": {"type": "object", "description": "属性覆盖，如 {\"select\":\"3\",\"width\":\"32\"}"},
-            },
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ_audit",
-        "description": (
-            "静态连接体检：解析 .circ 重建网表（支持寄存器/多路选择器/译码器/比较器），报告"
-            "悬空网络、多驱动冲突、孤立端口、位宽冲突、10px 断口、元件体重叠。"
-            "遇到不认识的元件时给出部分结果并标 partial，不再当作成功。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {"file": {"type": "string", "description": ".circ 文件绝对路径"}},
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ_sim",
-        "description": (
-            "网表级时序仿真（可多拍）。读入 .circ 重建网表后按拍推进：每拍先给 cp 一个完整脉冲，"
-            "再读所有引脚/数码管/LED。用于验证计数器等时序电路（Logisim 的 -w 每行会重置，不可用）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string"},
-                "inputs": {"type": "object", "description": '输入引脚取值，如 {"EN":1}'},
-                "cycles": {"type": "integer", "description": "时钟脉冲数，默认 0"},
-                "clock": {"type": "string",
-                          "description": "时钟信号名；留空时自动识别 Clock 组件或名为 cp/clk/clock/ck 的引脚"},
-                "watch": {"type": "array", "items": {"type": "string"},
-                          "description": "只看这些信号：引脚名、数码管 disp:<标签>、LED 用 led；留空则全给"},
-            },
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ_build",
-        "description": (
-            "声明式生成多电路 .circ（自动布局 + 迷宫布线，不使用隧道）。"
-            "spec 示例：{\"file\":\"D:/x.circ\",\"circuits\":[{\"name\":\"main\","
-            "\"pins\":[{\"label\":\"a\",\"dir\":\"in\"},{\"label\":\"y\",\"dir\":\"out\"}],"
-            "\"components\":[{\"id\":\"g1\",\"type\":\"AND\",\"at\":[400,300]}],"
-            "\"nets\":[{\"name\":\"a\",\"connect\":[\"pin:a\",\"g1.a\"]},"
-            "{\"name\":\"y\",\"connect\":[\"g1.out\",\"pin:y\"]}]}]}；"
-            "元件类型：AND/OR/NAND/NOR/XOR/XNOR/NOT/DFF/TFF/SPLITTER4/CLOCK/LED/DISPLAY 或子电路名；"
-            "引用写法 pin:标签、元件id.端口。生成后会自动跑一次静态体检。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "spec": {"type": "object", "description": "含 file / circuits 的规格对象"},
-                "write": {"type": "boolean", "description": "是否落盘，默认 true"},
-                "verify": {"type": "boolean", "description": "生成后跑一次 Logisim 真值表，检查是否出现 E/U（组合电路适用）"},
-            },
-            "required": ["spec"],
-        },
-    },
-    {
-        "name": "circ_seqtest",
-        "description": (
-            "时序向量测试（双工程策略）：把文件里的 Clock 换成输入引脚 CP、Hex Digit Display 换成 "
-            "4 位输出引脚、LED 换成 1 位输出引脚，生成 *_seqtest.circ 测试副本，再用 Logisim 本体 "
-            "`-w` 跑 <set>/<seq> 逐拍向量。适合验证计数器/状态机/带时钟的数据通路"
-            "（-w 单行向量只测组合逻辑；circ_sim 是网表近似，两者互补）。\n"
-            "用法一：给 header + rows（Logisim -w 原生格式，一拍 = 时钟 0/1 两行，无关输出写 <DC>）；"
-            "用法二：给 auto = {inputs:{...}, cycles:N, expect:[{...},...]} 自动展开成 0/1 行。"
-            "返回通过/失败行数、失败明细与副本里生成的引脚列名。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string", "description": "原始 .circ 路径（会生成 *_seqtest.circ 副本）"},
-                "circuit": {"type": "string", "description": "要测试的电路名"},
-                "header": {"type": "string", "description": "向量表头，如 \"D0 D1 CLK R[4] <set> <seq>\""},
-                "rows": {"type": "array", "items": {"type": "string"},
-                          "description": "向量行；一拍 = 时钟 0 一行 + 1 一行；无关输出写 <DC>"},
-                "auto": {"type": "object",
-                          "description": "不写 header/rows 时用：{inputs:{引脚:值}, cycles:N, expect:[{引脚:值},...], clock:时钟列名}；expect 是每拍结束后的期望，只约束时钟=1 的那一行"},
-                "twin": {"type": "string", "description": "测试副本输出路径（默认原名 + _seqtest.circ）"},
-            },
-            "required": ["file", "circuit"],
-        },
-    },
-    {
-        "name": "circ_kb",
-        "description": (
-            "经验库：action=list 列出已知坑；action=search 按关键词查；action=add 追加一条新经验"
-            "（title/detail/evidence）。add 只写入运行时副本（LOCALAPPDATA 或 runtime/kb），"
-            "不会改仓库里的 server/circuit_kit/knowledge.json；要随仓库发布，需手动把条目搬进该文件。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "action": {"type": "string", "enum": ["list", "search", "add"]},
-                "keyword": {"type": "string"},
-                "id": {"type": "string", "description": "条目短 id（可选，默认由标题生成）"},
-                "title": {"type": "string"},
-                "detail": {"type": "string"},
-                "evidence": {"type": "string"},
-            },
-            "required": ["action"],
-        },
-    },
-    {
-        "name": "circ_appearance",
-        "description": (
-            "编辑子电路外观（Logisim 5.0 的 Edit Circuit Appearance）。"
-            "action=get 读取当前外观；auto 自动生成左入右出、带名称牌的整齐框体并应用；"
-            "apply 应用自定义 spec；preview 切到外观视图并截图；save 写回 .circ（带备份与校验）；"
-            "reset 恢复默认外观；close 关闭 Logisim 会话。"
-            "默认保留现有端口坐标，避免父电路导线脱开；spec 里的 pin 可用标签或 pin_at 指定。"
-            "注意：一旦移动端口，父电路导线不会自动跟随，必须在父电路（通常是 main）里打开"
-            "Logisim 截图确认每个引脚仍连着线并完成重布，不能只用 circ_audit/circ_sim 代替。"
-            "重排子电路内部（紧凑布局）时：circ-port 的 x/y 是符号坐标、pin 才是内部 Pin 坐标，"
-            "移动内部 Pin 只需同步 pin；不要整块替换 circuit（会丢 a/appear）；lib 编号照抄原文件"
-            "（触发器 lib=2，写成 4 会报「库4中缺少组件」）；改完用 Logisim 自身 -w 测试向量"
-            "（含 <set><seq>）对保存前 .bak 逐行 diff，0 差异才算通过。"
-            "需要 JDK 21+ 编译 Java 桥（tools/build_bridge.py）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "action": {"type": "string",
-                           "enum": ["get", "auto", "apply", "preview", "save", "reset", "close", "status"]},
-                "file": {"type": "string", "description": ".circ 文件绝对路径"},
-                "circuit": {"type": "string", "description": "电路名，默认 main"},
-                "spec": {"type": "object", "description": "apply/preview 使用的外观 spec"},
-                "layout": {"type": "object", "description": "auto 的排版参数（pitch/margin/nameplate 等）"},
-                "mode": {"type": "string", "description": "auto/apply: gui（默认）或 xml 兜底"},
-                "dry_run": {"type": "boolean", "description": "auto 只返回 spec，不应用"},
-                "out": {"type": "string", "description": "preview 截图输出路径"},
-                "save": {"type": "boolean", "description": "close 时是否先保存，默认 false"},
-            },
-            "required": ["action", "file"],
-        },
-    },
-    {
-        "name": "circ271_check",
-        "description": (
-            "Logisim 2.7.1 / ITA 2.15·2.16 专用静态体检（与 circ_audit 的 5.0 语义不同）。"
-            "按 2.7.1 实测规则重建网表：Splitter 分支坐标、门电路输入排布、RAM 五个底部控制脚、"
-            "Decoder/Mux 的 sel/en 必须从下方接入、导线不得穿元件体、位宽/多驱动/悬空检查。"
-            "RAM 的 CS/OE、ROM 的 CS 悬空在 2.7.1 中等价使能，不会误报。"
-            "注意：门体模型按原始 2.7.1（输入 x-50），对 ITA 2.15/2.16（输入 x-30）会把"
-            "20px 输入短线误判为穿体；功能验证请用技能里的 ita_probe。"
-            "输出 errors / warnings / unknown_components（Adder、Shifter、子电路等不在支持范围）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string", "description": ".circ 文件绝对路径（2.7.1 格式）"},
-                "circuit": {"type": "string", "description": "电路名，默认 main"},
-                "json": {"type": "boolean", "description": "输出完整 JSON，默认 false"},
-            },
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ271_sim",
-        "description": (
-            "Logisim 2.7.1 / ITA 2.15·2.16 网表级仿真（面向原始元件电路，如 DM / GRF / Controller）。"
-            "驱动输入 Pin（按 label，忽略大小写和空格）→ 打 cycles 个时钟脉冲 → 按 label 读引脚或 Tunnel。"
-            "支持 Pin/Tunnel/Splitter/Constant/基本门/Comparator/Decoder/Mux/RAM/ROM/Register；"
-            "RAM 按 2.7.1 语义（str≠0 即写、CS/OE 悬空=使能、Decoder disabled=0 输出 0）。"
-            "子电路、Adder/Shifter 等未支持，会列入 unknown_components；"
-            "含子电路的 2.15/2.16 整机验证请用技能里的 ita_probe（真实引擎）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string"},
-                "circuit": {"type": "string", "description": "电路名，默认 main"},
-                "inputs": {"type": "object",
-                           "description": '输入引脚取值，如 {"ALU result":"0x4","RD2":"0xdeadbeef","MemWrite":1}'},
-                "cycles": {"type": "integer", "description": "时钟脉冲数，默认 0"},
-                "clock": {"type": "string",
-                          "description": "时钟引脚名；留空自动找 clk/clock/cp/ck 或 Clock 组件"},
-                "watch": {
-                    "type": "array", "items": {"type": "string"},
-                    "description": "要观察的引脚名或 Tunnel label；留空返回全部输出引脚",
-                },
-            },
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ271_ports",
-        "description": (
-            "Logisim 2.7.1 / ITA 2.15·2.16 端口几何：列出电路内元件的真实端口坐标/位宽/方向"
-            "（Splitter 分支、门输入、RAM 五控制脚、Decoder/Mux、子电路实例等）。"
-            "component 按元件名子串过滤，留空列出全部。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string", "description": ".circ 文件绝对路径（2.7.1/2.15/2.16）"},
-                "circuit": {"type": "string", "description": "电路名，默认 main"},
-                "component": {"type": "string", "description": "元件名子串过滤，如 RAM / Splitter"},
-            },
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ39_check",
-        "description": (
-            "用 Logisim 3.9 内核（无头）真实加载 .circ：报错与 GUI 弹窗同款（如 5.0 文件的"
-            "<mappings>/<toolbar> 里 <tool> 缺 lib 属性），并列出电路清单。"
-            "3.9 交付前的加载体检。需要 3.9 jar（LOGISIM39_JAR / logisim.local.json 的"
-            "logisim39_jar / 常见安装位置自动搜索），首次调用自动 javac 编译探针。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {"file": {"type": "string", "description": ".circ 文件绝对路径"}},
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ39_save",
-        "description": (
-            "用 3.9 内核重新载入并保存 .circ —— 5.0 存盘转原生 3.9 格式的标准做法"
-            "（source 变 3.9.0、引脚 type=output 变 output=true），元件/导线数量不变。"
-            "out 留空则原子覆盖原文件（临时文件写好再替换）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string", "description": "输入 .circ 路径"},
-                "out": {"type": "string", "description": "输出路径；留空=覆盖原文件"},
-            },
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ39_run",
-        "description": (
-            "用 3.9 内核跑脚本化多拍时序功能测试（比 -w 向量强：能验时序）。"
-            "steps 分号分隔：pin=val 设引脚（支持 0x）、t 打一拍（clk 引脚自动 0→1→0）、"
-            "r 读全部输出引脚。watch 传坐标列表可在每个 r 步附加打印线值（调试布线）。"
-            "正式验证一律走顶层 main（对子电路单独设引脚不完全可靠）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string"},
-                "circuit": {"type": "string", "description": "电路名，默认 main"},
-                "steps": {"type": "string",
-                          "description": '如 "clk=0,wen=1,waddr=5,wdata=0x11;clk=1;clk=0;wen=0,raddr1=5;r"'},
-                "watch": {"type": "array", "items": {"type": "string"},
-                          "description": '如 ["(560,260)","(150,940)"]，可选'},
-                "timeout": {"type": "integer", "description": "秒，默认 300"},
-            },
-            "required": ["file", "steps"],
-        },
-    },
-    {
-        "name": "circ39_debug",
-        "description": (
-            "3.9 内核布线级调试工具箱（mode 选择）："
-            "wires=导出加载后导线（与 XML diff 找被 WireRepair 裁掉的线）；"
-            "onet=列出包含坐标点的网络全部成员；multi=扫多驱动网（真实短路）；"
-            "nets=未接线端口扫描；insts=某类元件实例端口（精确工厂名）；"
-            "ends=按名字子串过滤元件端口；bounds=元件包围盒（查元件体压线）；"
-            "pins=全部 Pin 加载后属性（确认 output/radix）；"
-            "vals=设引脚后读指定坐标线值（位宽+err 标记）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string"},
-                "circuit": {"type": "string", "description": "电路名，nets 可传 all（默认）"},
-                "mode": {"type": "string",
-                         "enum": ["wires", "onet", "multi", "nets", "insts", "ends",
-                                  "bounds", "pins", "vals", "overlap"],
-                         "description": "调试模式"},
-                "x": {"type": "integer", "description": "onet/vals 用：坐标 x"},
-                "y": {"type": "integer", "description": "onet/vals 用：坐标 y"},
-                "points": {"type": "array", "items": {"type": "string"},
-                           "description": 'vals 用，如 ["(560,260)"]'},
-                "inputs": {"type": "string", "description": 'vals 用，如 "wen=1,waddr=5"'},
-                "factory": {"type": "string", "description": "insts 用：精确工厂名"},
-                "name": {"type": "string", "description": "ends 用：名字子串"},
-            },
-            "required": ["file", "mode"],
-        },
-    },
-    {
-        "name": "circ41_check",
-        "description": (
-            "用 Logisim-evolution 4.1 内核（无头）真实加载 .circ：返回加载错误、主电路与电路清单。"
-            "4.1 的库索引是 Wiring0/Gates1/Plexers2/Arithmetic3/Memory5/I/O6/Base9，"
-            "子电路符号固定 220 宽、20px 间距；交付前用这个工具确认文件真能打开。"
-            "需要 4.1 jar（LOGISIM41_JAR / logisim.local.json 的 logisim41_jar / D:/logisim4.1/app 自动搜索）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {"file": {"type": "string", "description": ".circ 文件绝对路径"}},
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ41_ports",
-        "description": (
-            "用 4.1 内核读取元件的真实端口坐标与包围盒（factory 留空列全部）。"
-            "用途：核对生成的连线是否落在端口上、子电路实例是否按 220 宽/20px 间距排布、"
-            "元件体是否压线。返回每行形如 name@(x,y) bounds=(x,y): w,h : #0=(x,y) w1OUT ..."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string"},
-                "circuit": {"type": "string", "description": "电路名，默认 main"},
-                "factory": {"type": "string",
-                            "description": "精确工厂名（如 'AND Gate'、'HA'、'Register'）；留空=全部"},
-                "mode": {"type": "string", "enum": ["ports", "bounds"],
-                         "description": "ports=端口+包围盒（默认）；bounds=只要包围盒"},
-            },
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ40_check",
-        "description": (
-            "用 Logisim-evolution 4.0 内核（无头）真实加载 .circ：返回加载错误、主电路与电路清单。"
-            "4.0 的库索引是 Wiring0/Gates1/Memory2/I/O3/Base4，toolbar 里的 <tool> 必须带 lib 属性；"
-            "元件几何与 5.0 经典布局一致（子电路动态宽度、10px 间距）。交付前用这个工具确认文件真能打开。"
-            "需要 4.0 jar（LOGISIM40_JAR / logisim.local.json 的 logisim40_jar / D:/logisim4.0/app 自动搜索）。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {"file": {"type": "string", "description": ".circ 文件绝对路径"}},
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ40_ports",
-        "description": (
-            "用 4.0 内核读取元件的真实端口坐标与包围盒（factory 留空列全部）。"
-            "用途：核对生成的连线是否落在端口上、子电路实例是否按经典布局（30 宽/10px 间距）排布、"
-            "元件体是否压线。返回每行形如 name@(x,y) bounds=(x,y): w,h : #0=(x,y) w1OUT ..."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string"},
-                "circuit": {"type": "string", "description": "电路名，默认 main"},
-                "factory": {"type": "string",
-                            "description": "精确工厂名（如 'AND Gate'、'HA'、'Register'）；留空=全部"},
-                "mode": {"type": "string", "enum": ["ports", "bounds"],
-                         "description": "ports=端口+包围盒（默认）；bounds=只要包围盒"},
-            },
-            "required": ["file"],
-        },
-    },
-    {
-        "name": "circ40_save",
-        "description": (
-            "用 4.0 内核重新加载并保存 .circ，产出原生 4.0 格式"
-            "（source=4.0.0、库索引改成 0~4、toolbar/mappings 的 tool 带 lib 属性）。"
-            "out 省略时写成 <原名>-40.circ。"
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "file": {"type": "string"},
-                "out": {"type": "string", "description": "输出路径（可选）"},
-            },
-            "required": ["file"],
-        },
-    },
-]
+# 工具定义/专属处理器按 Logisim 版本拆分保存在 version_tools/（v50/v271/v39/v41/v40）
+TOOLS_BY_NAME = {t["name"]: t for t in TOOLS}
 
 
 def _json_text(obj):
@@ -1267,6 +854,16 @@ def _appearance_ports(data, pins):
             "width": widths.get((label, at), int((by_at.get(at) or {}).get("width", 1) or 1)),
         })
     return out
+
+
+def _live_anchor(data):
+    """从实时外观 objects 里取 <circ-anchor> 的坐标/朝向。"""
+    for obj in data.get("objects") or []:
+        if obj.get("tag") == "circ-anchor":
+            a = obj.get("attrs") or {}
+            return {"x": int(a.get("x", 0) or 0), "y": int(a.get("y", 0) or 0),
+                    "facing": a.get("facing", "east") or "east"}
+    return {"x": 0, "y": 0, "facing": "east"}
 
 
 def _backup(path):
@@ -1310,6 +907,15 @@ def _circ_appearance(args):
     pins = kit_app.pins_from_file(f, circuit)
     mode = (args.get("mode") or "gui").lower()
 
+    def _validate_spec(spec_obj):
+        check = dict(spec_obj)
+        layout_opt = spec_obj.get("layout") or {}
+        if "strict_ports" in layout_opt:
+            check["strict"] = bool(layout_opt["strict_ports"])
+        else:
+            check["strict"] = bool(spec_obj.get("strict", True))
+        return kit_app.validate(check, pins)
+
     if action == "get":
         sess = kit_bridge.peek_session(f)
         if sess is not None:
@@ -1327,7 +933,10 @@ def _circ_appearance(args):
     if action == "status":
         sess = kit_bridge.peek_session(f)
         if sess is not None:
-            data = sess.send("status")
+            try:
+                data = sess.send("status")
+            except kit_bridge.BridgeError as exc:
+                return False, f"{exc.code}: {exc}\n{exc.hint}".strip()
             data["via"] = "gui"
             return True, _json_text(data)
         return True, _json_text({
@@ -1338,23 +947,41 @@ def _circ_appearance(args):
 
     if action in ("auto", "apply"):
         if action == "auto":
+            # dry_run 必须无副作用：绝不拉起 Logisim GUI；有现成会话就读实时外观，
+            # 否则按均匀布局给一份预览 spec（不落盘、不应用）。
+            if args.get("dry_run"):
+                current, current_anchor = [], None
+                source = "uniform"
+                sess = kit_bridge.peek_session(f)
+                if sess is not None:
+                    try:
+                        live = sess.send("appearance_get", {"circuit": circuit})
+                        current = _appearance_ports(live, pins)
+                        current_anchor = _live_anchor(live)
+                        source = "live"
+                    except kit_bridge.BridgeError:
+                        current, current_anchor = [], None
+                spec = kit_app.auto_layout(pins, circuit, args.get("layout") or {},
+                                           current_ports=current or None,
+                                           current_anchor=current_anchor)
+                errors = _validate_spec(spec)
+                return True, _json_text({"via": "dry-run", "source": source,
+                                         "spec": spec, "validate_errors": errors})
             if mode == "xml":
                 return False, ("auto 需要 GUI 桥读取现有端口坐标（默认外观不在 .circ 里）。"
-                               "请先运行 tools/build_bridge.py 并安装 JDK 21+。")
+                               "请先运行 tools/build_bridge.py 并安装 JDK 21+；"
+                               "或用 dry_run=true 仅预览 spec。")
             try:
                 sess = kit_bridge.get_session(f, JAVA, JAR)
                 live = sess.send("appearance_get", {"circuit": circuit})
                 current = _appearance_ports(live, pins)
-                old_anchor = (0, 0)
-                for obj in live.get("objects") or []:
-                    if obj.get("tag") == "circ-anchor":
-                        a = obj.get("attrs") or {}
-                        old_anchor = (int(a.get("x", 0) or 0), int(a.get("y", 0) or 0))
-                        break
+                current_anchor = _live_anchor(live)
+                old_anchor = (current_anchor["x"], current_anchor["y"])
             except kit_bridge.BridgeError as exc:
                 return False, f"{exc.code}: {exc}\n{exc.hint}".strip()
             spec = kit_app.auto_layout(pins, circuit, args.get("layout") or {},
-                                       current_ports=current)
+                                       current_ports=current,
+                                       current_anchor=current_anchor)
             layout_opt = spec.get("layout") or {}
             if not layout_opt.get("preserve_port_positions", True):
                 new_anchor = layout_opt.get("anchor") or {}
@@ -1368,13 +995,9 @@ def _circ_appearance(args):
                 return False, f"{action} 需要 spec 对象"
             spec.setdefault("circuit", circuit)
 
-        check = dict(spec)
-        check["strict"] = bool((spec.get("layout") or {}).get("strict_ports", True))
-        errors = kit_app.validate(check, pins)
+        errors = _validate_spec(spec)
         if errors:
             return False, "外观 spec 校验失败：\n" + _json_text(errors)
-        if action == "auto" and args.get("dry_run"):
-            return True, _json_text({"via": "dry-run", "spec": spec})
 
         try:
             sess = kit_bridge.get_session(f, JAVA, JAR)
@@ -1396,9 +1019,7 @@ def _circ_appearance(args):
         spec = args.get("spec")
         if isinstance(spec, dict):
             spec.setdefault("circuit", circuit)
-            check = dict(spec)
-            check["strict"] = bool((spec.get("layout") or {}).get("strict_ports", True))
-            errors = kit_app.validate(check, pins)
+            errors = _validate_spec(spec)
             if errors:
                 return False, "外观 spec 校验失败：\n" + _json_text(errors)
         try:
@@ -1430,6 +1051,9 @@ def _circ_appearance(args):
         if not isinstance(spec, dict):
             return False, "没有打开的 GUI 会话，也没有 spec；无法保存"
         spec.setdefault("circuit", circuit)
+        errors = _validate_spec(spec)
+        if errors:
+            return False, "外观 spec 校验失败（未写盘）：\n" + _json_text(errors)
         digest = kit_app.layout_digest(f)
         backup = _backup(f)
         kit_app.write_xml(f, spec)
@@ -1439,17 +1063,33 @@ def _circ_appearance(args):
     if action == "reset":
         sess = kit_bridge.peek_session(f)
         if sess is not None:
-            res = sess.send("appearance_reset",
-                            {"circuit": circuit, "mode": args.get("mode") or "logisim"})
+            try:
+                res = sess.send("appearance_reset",
+                                {"circuit": circuit, "mode": args.get("mode") or "logisim"})
+            except kit_bridge.BridgeError as exc:
+                return False, f"{exc.code}: {exc}\n{exc.hint}".strip()
             res["via"] = "gui"
             return True, _json_text(res)
+        reset_mode = (args.get("mode") or "logisim").lower()
+        if reset_mode in ("logisim", "evolution", "logisim_evolution"):
+            new_app = "logisim_evolution"
+        elif reset_mode == "classic":
+            new_app = "classic"
+        elif reset_mode in ("default_custom", "default-custom"):
+            return False, ("mode=default_custom 需要 Java 桥 GUI 会话（XML 兜底无法合成自定义外观）；"
+                           "可先用 mode=logisim 或 classic")
+        else:
+            return False, f"未知 reset mode {reset_mode}；可选 logisim / classic"
         root = ET.parse(f).getroot()
         target = next((c for c in root.findall("circuit") if c.get("name") == circuit), None)
         if target is None:
             return False, f"电路 {circuit} 不存在"
-        for a in target.findall("a"):
-            if a.get("name") == "appearance":
-                a.set("val", "logisim_evolution")
+        app_attr = next((a for a in target.findall("a") if a.get("name") == "appearance"), None)
+        if app_attr is None:
+            app_attr = ET.Element("a", {"name": "appearance", "val": new_app})
+            target.insert(1 if target.find("appear") is None else 0, app_attr)
+        else:
+            app_attr.set("val", new_app)
         old = target.find("appear")
         if old is not None:
             target.remove(old)
@@ -1460,7 +1100,7 @@ def _circ_appearance(args):
             fh.write(ET.tostring(root, encoding="unicode"))
             fh.write("\n")
         return True, _json_text({"via": "xml", "backup": backup,
-                                 "appearance": "logisim_evolution"})
+                                 "appearance": new_app, "mode": reset_mode})
 
     if action == "close":
         ok = True
@@ -1484,7 +1124,8 @@ def _circ_appearance(args):
     return False, f"未知 action {action}"
 
 
-def call_tool(name, args):
+def _handle_core(name, args):
+    """5.0/通用核心工具实现；版本专属工具先由 version_tools.dispatch 分派。"""
     if name == "logisim_info":
         ver = version_text()
         java_ver = ""
@@ -1526,6 +1167,7 @@ def call_tool(name, args):
                 "切换": "环境变量 LOGISIM_PROFILE=4.0 / 4.1 / 5.0，或让 LOGISIM_JAR 指向对应 jar",
             },
             "当前选用": JAR or "未找到（设置 LOGISIM_JAR）",
+            "配置告警": jar_config_warnings() or "无",
             "本机其他内核": [j for j in find_all_jars() if os.path.abspath(j) != os.path.abspath(JAR)] or "无",
             "java": JAVA,
             "java_runtime": java_ver,
@@ -1600,8 +1242,14 @@ def call_tool(name, args):
         if n > 16:
             return False, (f"主电路有 {n} 个输入引脚，真值表会有 2^{n} = {2 ** n} 行，已拒绝执行；"
                            f"请改用 circ_sim 抽样，或把无关引脚去掉后再验")
-        rows, raw = truth_table(f, timeout=int(args.get("timeout", 180)),
-                                max_rows=int(args.get("max_rows", 4096)))
+        try:
+            timeout = int(args.get("timeout", 180) or 180)
+            max_rows = int(args.get("max_rows", 4096) if args.get("max_rows") is not None else 4096)
+        except (TypeError, ValueError):
+            timeout, max_rows = 180, 4096
+        timeout = min(max(timeout, 1), 600)
+        max_rows = min(max(max_rows, 1), 200000)
+        rows, raw = truth_table(f, timeout=timeout, max_rows=max_rows)
         if rows is None:
             return False, f"仿真失败: {raw}"
         text = fmt_table(rows)
@@ -1618,6 +1266,8 @@ def call_tool(name, args):
 
     if name == "circuit_stats":
         f = os.path.abspath(args["file"])
+        if not os.path.isfile(f):
+            return False, f"文件不存在: {f}"
         ok, txt = run_logisim(["-t", "stats", f])
         if not ok:
             return False, txt
@@ -1641,6 +1291,8 @@ def call_tool(name, args):
 
     if name == "circuit_open_gui":
         f = os.path.abspath(args["file"])
+        if not os.path.isfile(f):
+            return False, f"文件不存在: {f}"
         launcher = find_launcher()
         # 启动器版本和当前内核版本不一致时（比如启动器是 3.9、内核切到 5.0），
         # 用 java -jar 直接开，避免两个版本互相写坏文件。
@@ -1721,9 +1373,21 @@ def call_tool(name, args):
         if clock and not sim.bind_clock(clock):
             avail = sorted(lbl for (path, lbl) in sim.pin_at if path == "r")
             return False, f"找不到时钟信号 {clock}；根层引脚有: {avail}"
-        cycles = int(args.get("cycles", 0))
+        try:
+            cycles = int(args.get("cycles", 0) or 0)
+        except (TypeError, ValueError):
+            return False, "cycles 必须是整数"
+        if cycles < 0 or cycles > 200000:
+            return False, "cycles 需在 0~200000 之间（防止单次调用长时间占用 stdio 服务）"
         snaps = sim.run(inputs, cycles)
         watch = args.get("watch") or []
+        if not isinstance(watch, list):
+            return False, "watch 必须是信号名数组"
+        avail_cols = list(snaps[0].keys()) if snaps else []
+        bad_watch = [w for w in watch if w not in avail_cols]
+        if bad_watch:
+            return False, (f"watch 里有不存在的信号 {bad_watch}；可选信号: {avail_cols}"
+                           f"（LED 在单 LED 时为 led，多 LED 时为 led:<label|序号>）")
         rows = []
         for i, s in enumerate(snaps):
             row = {"t": i}
@@ -1750,16 +1414,21 @@ def call_tool(name, args):
 
     if name == "circ_build":
         spec = dict(args["spec"])
+        written = bool(args.get("write", True))
+        if written and not str(spec.get("file") or "").strip():
+            return False, "spec.file 必填：请给出要写入的 .circ 绝对路径（或传 write=false 只预览）"
         if spec.get("file"):
             spec["file"] = os.path.abspath(spec["file"])
         try:
-            text, stats = kit_builder.build(spec, write=bool(args.get("write", True)))
+            text, stats = kit_builder.build(spec, write=written)
         except kit_builder.BuildError as exc:
             return False, f"生成失败: {exc}"
         out = spec.get("file")
-        written = bool(args.get("write", True))
-        head = (f"已生成 {out}" if written else f"已生成（write=false，未落盘）{out}") \
-            + "\n" + json.dumps(stats, ensure_ascii=False)
+        if written:
+            head = f"已生成 {out}"
+        else:
+            head = "已生成（write=false，未落盘）" + (f"{out}" if out else "")
+        head += "\n" + json.dumps(stats, ensure_ascii=False)
         ok = True
         if written and out and os.path.isfile(out):
             rep = kit_audit.audit(out)
@@ -1795,6 +1464,11 @@ def call_tool(name, args):
         f = os.path.abspath(args["file"])
         if not os.path.isfile(f):
             return False, f"文件不存在: {f}"
+        kernel_ver = version_text()
+        if kernel_ver and not kernel_ver.startswith(("4.", "5.")):
+            return False, (f"circ_seqtest 需要 Logisim-evolution 4.x / 5.x 内核（-w 支持 <set>/<seq>/<DC>）；"
+                           f"当前内核 {kernel_ver} 的 -w 每行重置且不支持这些列。"
+                           f"3.x 请改用 circ39_run / circ_sim，或把 LOGISIM_JAR 指向 4.x/5.x 的 jar")
         try:
             twin, info = kit_seq.make_twin(f, args.get("twin"))
         except (OSError, re.error) as exc:
@@ -1803,41 +1477,81 @@ def call_tool(name, args):
         header = args.get("header")
         rows = args.get("rows") or []
         auto = args.get("auto") or {}
-        vec = re.sub(r"\.circ$", "", twin) + "_t.vec"
         if header:
             pass
         elif auto:
             inputs = {str(k): v for k, v in (auto.get("inputs") or {}).items()}
             keys = sorted(inputs)
             expect = auto.get("expect") or []
+            try:
+                cycles = int(auto.get("cycles", 0) or 0)
+            except (TypeError, ValueError):
+                return False, "auto.cycles 必须是整数"
+            if cycles < 0 or cycles > 50000:
+                return False, "auto.cycles 需在 0~50000 之间"
             clock = auto.get("clock") or (
                 info["clocks"][0] if len(info["clocks"]) == 1 else None)
+            info_c = parse_circuit(f)
+            tgt = next((c for c in info_c["circuits"] if c["name"] == circuit), None)
+            if tgt is None:
+                return False, f"文件里没有名为 {circuit} 的电路"
+            pin_widths = {}
+            for p_ in tgt.get("pins", []):
+                try:
+                    pin_widths[p_["label"]] = max(1, int(p_.get("width") or 1))
+                except (TypeError, ValueError):
+                    pin_widths[p_["label"]] = 1
             if clock is None:
                 # 电路自带时钟引脚（clk/cp 等）时直接用
-                try:
-                    info_c = parse_circuit(f)
-                    tgt = next((c for c in info_c["circuits"] if c["name"] == circuit), None)
-                    for p_ in (tgt or {}).get("pins", []):
-                        if p_["direction"].startswith("输入") and \
-                                re.match(r"(?i)^(cp|clk|clock|ck)\d?$", p_["label"]):
-                            clock = p_["label"]
-                            break
-                except (OSError, ET.ParseError):
-                    pass
+                for p_ in tgt.get("pins", []):
+                    if p_["direction"].startswith("输入") and \
+                            re.match(r"(?i)^(cp|clk|clock|ck)\d?$", p_["label"]):
+                        clock = p_["label"]
+                        break
             out_cols = sorted({k for e in expect for k in e})
-            header = " ".join(keys + ([clock] if clock else []) + out_cols + ["<set>", "<seq>"])
+            widths = dict(pin_widths)
+            for nm in info["clocks"]:
+                widths.setdefault(nm, 1)
+            for nm in info["displays"]:
+                widths.setdefault(nm, 4)
+            for nm in info["leds"]:
+                widths.setdefault(nm, 1)
+            for nm in keys + out_cols:
+                widths.setdefault(nm, 1)
+
+            def col_name(nm):
+                w = widths.get(nm, 1)
+                return f"{nm}[{w}]" if w > 1 else nm
+
+            def fmt_cell(nm, value):
+                if isinstance(value, str) and value.strip() == "<DC>":
+                    return "<DC>"
+                w = widths.get(nm, 1)
+                if isinstance(value, str):
+                    s = value.strip()
+                    if s.lower().startswith("0x") or (
+                            w > 1 and re.fullmatch(r"[01]+", s) and len(s) == w):
+                        return s
+                    try:
+                        value = int(s, 0)
+                    except ValueError:
+                        return s
+                return f"0x{int(value):x}" if w > 1 else str(int(value))
+
+            cols = keys + ([clock] if clock else []) + out_cols
+            header = " ".join([col_name(c) for c in cols] + ["<set>", "<seq>"])
             n = 0
-            for i in range(int(auto.get("cycles", 0))):
+            for i in range(cycles):
                 e = expect[i] if i < len(expect) else None
                 for clk in ("0", "1"):
                     n += 1
-                    vals = [str(inputs[k]) for k in keys] + [clk]
-                    if clock is None:
-                        vals = [str(inputs[k]) for k in keys]
+                    vals = [fmt_cell(k, inputs[k]) for k in keys]
+                    if clock is not None:
+                        vals.append(clk)
                     # expect 是“这一拍结束后的期望”，只约束 clk=1 那行；
-                    # clk=0 行还没到边沿，统一写 <DC>
+                    # clk=0 行还没到边沿，输出统一写 <DC>（4.x/5.x 支持）
                     if e is not None and clk == "1":
-                        vals += [str(e.get(k, "<DC>")) for k in out_cols]
+                        vals += [fmt_cell(k, e.get(k, "<DC>")) for k in out_cols]
                     else:
                         vals += ["<DC>"] * len(out_cols)
                     rows.append(" ".join(vals + ["1", str(n)]))
@@ -1845,13 +1559,21 @@ def call_tool(name, args):
             return False, ("需要 header + rows，或 auto={inputs, cycles, expect}；"
                            f"测试副本 {twin} 已生成，时钟列可用: {info['clocks']}，"
                            f"输出列可用: {info['displays'] + info['leds']}")
-        kit_seq.write_vec(vec, header, rows)
+        fd, vec = tempfile.mkstemp(prefix="lse_seq_", suffix=".vec")
+        os.close(fd)
         try:
-            ok, txt = run_logisim(["-w", circuit, vec, twin], timeout=300, headless=False)
+            kit_seq.write_vec(vec, header, rows)
+            try:
+                ok, txt = run_logisim(["-w", circuit, vec, twin], timeout=300, headless=False)
+            except subprocess.TimeoutExpired:
+                return False, "向量执行超时"
             ok_n, bad_n = kit_seq.parse_result(txt)
             txt = _decode(txt) if isinstance(txt, bytes) else txt
-        except subprocess.TimeoutExpired:
-            return False, "向量执行超时"
+        finally:
+            try:
+                os.remove(vec)
+            except OSError:
+                pass
         head = f"测试副本: {twin}\n时钟列: {info['clocks']}  显示列: {info['displays']}  LED 列: {info['leds']}\n"
         if ok_n is None:
             return False, head + "向量未执行（列名不匹配或行数不对）：\n" + txt[:600]
@@ -1863,174 +1585,6 @@ def call_tool(name, args):
 
     if name == "circ_appearance":
         return _circ_appearance(args)
-
-    if name == "circ271_check":
-        f = os.path.abspath(args["file"])
-        if not os.path.isfile(f):
-            return False, f"文件不存在: {f}"
-        try:
-            rep = kit_271.check(f, args.get("circuit", "main"))
-        except SystemExit as exc:
-            return False, str(exc)
-        except ET.ParseError as exc:
-            return False, f"XML 解析失败: {exc}"
-        if args.get("json"):
-            return not rep["errors"], _json_text(rep)
-        src = ""
-        try:
-            with open(f, encoding="utf-8") as fh:
-                m = re.search(r'<project[^>]*source="([^"]*)"', fh.read(400))
-                src = m.group(1) if m else ""
-        except OSError:
-            pass
-        note = ""
-        if src.startswith(("2.15", "2.16")):
-            note = (f"[ITA {src}] 几何按 ITA 实测；本工具门体按原始 2.7.1 建模，"
-                    "20px 输入短线可能被误判为穿体。功能验证请用技能里的 ita_probe。\n")
-        head = note + (f"2.7.1 体检: {rep['circuit']}  wires={rep['wires']}  "
-                       f"components={rep['components']}  errors={len(rep['errors'])}  "
-                       f"warnings={len(rep['warnings'])}")
-        lines = [head]
-        for e in rep["errors"]:
-            lines.append("  ERROR " + e)
-        for w in rep["warnings"]:
-            lines.append("  WARN  " + w)
-        if rep["unknown_components"]:
-            lines.append("  unknown: " + "、".join(sorted(set(rep["unknown_components"]))))
-        return not rep["errors"], "\n".join(lines)
-
-    if name == "circ271_sim":
-        f = os.path.abspath(args["file"])
-        if not os.path.isfile(f):
-            return False, f"文件不存在: {f}"
-        try:
-            rep = kit_271.simulate(
-                f,
-                args.get("circuit", "main"),
-                args.get("inputs") or {},
-                int(args.get("cycles", 0) or 0),
-                args.get("clock"),
-                args.get("watch") or [],
-            )
-        except KeyError as exc:
-            return False, str(exc)
-        except SystemExit as exc:
-            return False, str(exc)
-        lines = [f"2.7.1 仿真: {rep['circuit']}  clock={rep['clock']}  pins={', '.join(rep['pins'])}"]
-        if rep["cycles"]:
-            labels = list(rep["cycles"][0]["values"].keys())
-            if labels:
-                lines.append("cycle  " + "  ".join(labels))
-                for row in rep["cycles"]:
-                    lines.append(f"{row['cycle']:5d}  " +
-                                 "  ".join(str(row["values"].get(k)) for k in labels))
-        lines.append("final: " + "  ".join(f"{k}={v}" for k, v in rep["final"].items()))
-        if rep["unknown_components"]:
-            lines.append("unknown: " + "、".join(sorted(set(rep["unknown_components"]))))
-        return True, "\n".join(lines)
-
-    if name == "circ271_ports":
-        f = os.path.abspath(args["file"])
-        if not os.path.isfile(f):
-            return False, f"文件不存在: {f}"
-        try:
-            rows = kit_271.ports(f, args.get("circuit", "main"), args.get("component"))
-        except SystemExit as exc:
-            return False, str(exc)
-        return True, _json_text(rows)
-
-    if name in ("circ39_check", "circ39_save", "circ39_run", "circ39_debug"):
-        f = os.path.abspath(args["file"])
-        if not os.path.isfile(f):
-            return False, f"文件不存在: {f}"
-        try:
-            if name == "circ39_check":
-                out = kit_g39.check(f)
-            elif name == "circ39_save":
-                out = kit_g39.save(f, args.get("out", ""))
-            elif name == "circ39_run":
-                out = kit_g39.run(f, args.get("circuit", "main"), args["steps"],
-                                  watch=args.get("watch"),
-                                  timeout=int(args.get("timeout", 300) or 300))
-            else:
-                mode = args.get("mode", "")
-                cn = args.get("circuit", "main") or "main"
-                if mode == "wires":
-                    out = kit_g39.wires(f, cn)
-                elif mode == "onet":
-                    if args.get("x") is None or args.get("y") is None:
-                        return False, "onet 需要 x,y 坐标"
-                    out = kit_g39.onet(f, cn, int(args["x"]), int(args["y"]))
-                elif mode == "multi":
-                    out = kit_g39.multi(f, cn)
-                elif mode == "nets":
-                    out = kit_g39.nets(f, args.get("circuit", "all") or "all")
-                elif mode == "insts":
-                    if not args.get("factory"):
-                        return False, "insts 需要 factory（精确工厂名，如 Register）"
-                    out = kit_g39.insts(f, cn, args["factory"])
-                elif mode == "ends":
-                    if not args.get("name"):
-                        return False, "ends 需要 name（名字子串，如 Gate）"
-                    out = kit_g39.ends(f, cn, args["name"])
-                elif mode == "bounds":
-                    out = kit_g39.bounds(f, cn)
-                elif mode == "pins":
-                    out = kit_g39.pins(f, cn)
-                elif mode == "vals":
-                    pts = args.get("points") or []
-                    if not pts:
-                        return False, "vals 需要 points（坐标列表）"
-                    out = kit_g39.vals(f, cn, args.get("inputs", "") or "", pts)
-                elif mode == "overlap":
-                    out = kit_g39.overlap(f)
-                else:
-                    return False, "mode 必须是 wires/onet/multi/nets/insts/ends/bounds/pins/vals/overlap"
-        except RuntimeError as exc:
-            return False, str(exc)
-        except subprocess.TimeoutExpired:
-            return False, f"探针超时（> {args.get('timeout', 300)}s）"
-        return True, out.strip()
-
-    if name in ("circ40_check", "circ40_ports", "circ40_save"):
-        f = os.path.abspath(args["file"])
-        if not os.path.isfile(f):
-            return False, f"文件不存在: {f}"
-        try:
-            if name == "circ40_check":
-                out = kit_40.check(f)
-            elif name == "circ40_save":
-                out = kit_40.save(f, args.get("out", "") or "")
-            else:
-                cn = args.get("circuit", "main") or "main"
-                if (args.get("mode") or "ports") == "bounds":
-                    out = kit_40.bounds(f, cn)
-                else:
-                    out = kit_40.ports(f, cn, args.get("factory", "") or "")
-        except RuntimeError as exc:
-            return False, str(exc)
-        except subprocess.TimeoutExpired:
-            return False, "4.0 探针超时"
-        return True, out.strip()
-
-    if name in ("circ41_check", "circ41_ports"):
-        f = os.path.abspath(args["file"])
-        if not os.path.isfile(f):
-            return False, f"文件不存在: {f}"
-        try:
-            if name == "circ41_check":
-                out = kit_41.check(f)
-            else:
-                cn = args.get("circuit", "main") or "main"
-                if (args.get("mode") or "ports") == "bounds":
-                    out = kit_41.bounds(f, cn)
-                else:
-                    out = kit_41.ports(f, cn, args.get("factory", "") or "")
-        except RuntimeError as exc:
-            return False, str(exc)
-        except subprocess.TimeoutExpired:
-            return False, "4.1 探针超时"
-        return True, out.strip()
 
     if name == "circ_kb":
         act = args.get("action")
@@ -2045,10 +1599,20 @@ def call_tool(name, args):
                 return False, "add 需要 title 与 detail"
             item, how = kit_kb.add_pitfall(args["title"], args["detail"],
                                            args.get("evidence", ""), args.get("id"))
-            return True, f"已{how}: [{item['id']}] {item['title']}"
+            label = {"added": "新增", "updated": "更新"}.get(how, how)
+            return True, f"已{label}: [{item['id']}] {item['title']}"
         return False, "action 只支持 list / search / add"
 
     return False, f"未知工具 {name}"
+
+
+def call_tool(name, args):
+    """工具分派：先按版本模块（2.7.1 / 3.9 / 4.0 / 4.1）处理，其余交给 5.0 核心实现。"""
+    srv = sys.modules[__name__]
+    res = version_tool_dispatch(name, args, srv)
+    if res is not None:
+        return res
+    return _handle_core(name, args)
 
 
 # --------------------------------------------------------------------------
@@ -2097,8 +1661,23 @@ def dispatch(msg):
 
     if method == "tools/call":
         params = msg.get("params") or {}
+        if not isinstance(params, dict):
+            return _error(mid, -32602, "params 必须是对象")
         name = params.get("name")
-        args = params.get("arguments") or {}
+        args = params.get("arguments")
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            return _result(mid, {"content": [{"type": "text", "text": "arguments 必须是 JSON 对象"}],
+                                 "isError": True})
+        schema = TOOLS_BY_NAME.get(name)
+        if schema:
+            required = (schema.get("inputSchema") or {}).get("required") or []
+            missing = [k for k in required if k not in args or args[k] is None]
+            if missing:
+                return _result(mid, {
+                    "content": [{"type": "text", "text": f"缺少必填参数 {missing}（工具 {name}）"}],
+                    "isError": True})
         try:
             ok, text = call_tool(name, args)
         except Exception as exc:  # 工具内部异常也要回成 MCP 结果，不能让客户端挂住
@@ -2126,6 +1705,8 @@ def doctor():
     ok_java = os.path.isfile(JAVA) or bool(shutil.which(JAVA))
     out.append(f"  java 可用: {'是' if ok_java else '否（-t table / -w 都会失败）'}")
     out.append(f"内核 jar   : {JAR or '未找到'}")
+    for wmsg in jar_config_warnings():
+        out.append(f"配置告警   : {wmsg}")
     out.append(f"几何档位   : {kit_vp.active_key()}（写入 source={kit_vp.version_string()}，"
                f"子电路 {'固定 220/20px' if kit_vp.is_41() else '动态宽/10px'}）")
     if JAR:

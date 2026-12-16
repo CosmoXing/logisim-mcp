@@ -33,6 +33,11 @@ def make_twin(circ_path, out_path=None):
     out_path = out_path or re.sub(r"\.circ$", "", circ_path) + "_seqtest.circ"
     info = {"clocks": [], "displays": [], "leds": [], "circuits": {}}
 
+    # Pin 只在声明了 <tool name="Pin"> 的库（Wiring）里存在；副本里替换出来的引脚
+    # 必须写进那个库号，照抄原件的 lib（I/O=6）会报“库6中缺少组件Pin”。
+    m_pin_lib = re.search(r'<lib\b[^>]*name="(\d+)"[^>]*>\s*<tool name="Pin"', text)
+    pin_lib = m_pin_lib.group(1) if m_pin_lib else "0"
+
     def _loc(comp):
         m = re.search(r'loc="\((-?\d+),(-?\d+)\)"', comp)
         return f"({m.group(1)},{m.group(2)})" if m else "(0,0)"
@@ -50,9 +55,8 @@ def make_twin(circ_path, out_path=None):
         counts[0] += 1
         name = _label(comp, prefix, counts[0])
         info[{ "clock": "clocks", "display": "displays", "led": "leds"}[kind]].append(name)
-        lib = re.search(r'lib="(\d+)"', comp)
         width = '<a name="width" val="4"/>' if kind == "display" else ""
-        return _PIN.format(lib=lib.group(1) if lib else "0", loc=_loc(comp),
+        return _PIN.format(lib=pin_lib, loc=_loc(comp),
                            kind="input" if kind == "clock" else "output",
                            face="east" if kind == "clock" else "west",
                            width=width, label=name)
@@ -82,9 +86,8 @@ def make_twin(circ_path, out_path=None):
                 col_key = {"clock": "clocks", "display": "displays", "led": "leds"}[kind]
                 info[col_key].append(name)
                 circ_cols[col_key].append(name)
-                lib = re.search(r'lib="(\d+)"', comp)
                 width = '<a name="width" val="4"/>' if kind == "display" else ""
-                return _PIN.format(lib=lib.group(1) if lib else "0", loc=_loc(comp),
+                return _PIN.format(lib=pin_lib, loc=_loc(comp),
                                    kind="input" if kind == "clock" else "output",
                                    face="east" if kind == "clock" else "west",
                                    width=width, label=name)

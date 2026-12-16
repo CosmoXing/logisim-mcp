@@ -32,6 +32,12 @@ def _esc(value):
     return _xml_escape(str(value), {'"': "&quot;", "'": "&apos;"})
 
 
+def _esc_multiline(value):
+    """带换行的属性值（ROM contents）：换行必须写成 &#10;，否则 XML 解析会归一成空格。"""
+    s = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    return _esc(s).replace("\n", "&#10;")
+
+
 def _lib(kind):
     return vprofile.lib(kind)
 
@@ -264,9 +270,10 @@ class Board:
         self.bodies.append((x + 5, y - 15, x + 35, y + 15))
         return (x, y)
 
-    def led(self, loc):
+    def led(self, loc, label=""):
         x, y = loc
-        xml = f'    <comp lib="{_lib("io")}" loc="({x},{y})" name="LED"/>\n'
+        lab = f'<a name="label" val="{_esc(label)}"/>' if label else ""
+        xml = f'    <comp lib="{_lib("io")}" loc="({x},{y})" name="LED">{lab}</comp>\n'
         self.comps.append(xml)
         self.all_ports.add((x // GRID, y // GRID))
         self.bodies.append((x + 5, y - 12, x + 32, y + 12))
@@ -296,12 +303,15 @@ class Board:
         return self._add(xml, loc, dict(body=ADDER_BODY, ports=ADDER_PORTS))
 
     def mux2(self, loc, width=4, label="", select=1):
-        """多路选择器（Plexers/Multiplexer）：2^n 路，select=1 时 in0/in1。"""
+        """多路选择器（Plexers/Multiplexer）：2^select 路输入；select=1 为 in0/in1。"""
+        select = max(1, int(select))
+        geom = dict(body=netlist.mux_body(select, "east"),
+                    ports=netlist.mux_ports(select, "east", False))
         lab = f'<a name="label" val="{_esc(label)}"/>' if label else ""
         xml = (f'    <comp lib="{_lib("plexer")}" loc="({loc[0]},{loc[1]})" name="Multiplexer">'
-               f'<a name="width" val="{int(width)}"/><a name="select" val="{int(select)}"/>'
+               f'<a name="width" val="{int(width)}"/><a name="select" val="{select}"/>'
                f'{lab}</comp>\n')
-        return self._add(xml, loc, dict(body=MUX2_BODY, ports=MUX2_PORTS))
+        return self._add(xml, loc, geom)
 
     def rom(self, loc, addr_w=3, data_w=4, contents="", label=""):
         """标准 ROM（Memory/ROM）：A(0,10) Q(240,60)。contents 写 addr/data: a d + 值列表。"""
@@ -310,7 +320,7 @@ class Board:
         xml = (f'    <comp lib="{_lib("mem")}" loc="({loc[0]},{loc[1]})" name="ROM">'
                f'<a name="addrWidth" val="{int(addr_w)}"/><a name="dataWidth" val="{int(data_w)}"/>'
                f'<a name="line" val="single"/><a name="misaligned" val="false"/>'
-               f'<a name="contents" val="{contents}"/>{lab}</comp>\n')
+               f'<a name="contents" val="{_esc_multiline(contents)}"/>{lab}</comp>\n')
         return self._add(xml, loc, dict(body=body, ports=ROM_PORTS))
 
     def text_note(self, loc, s, size=16, bold=True):

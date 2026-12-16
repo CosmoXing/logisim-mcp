@@ -115,10 +115,12 @@ def _port_sort_key(pin):
     return (pin.get("y", 0), pin.get("x", 0))
 
 
-def auto_layout(pins, circuit, options=None, current_ports=None):
+def auto_layout(pins, circuit, options=None, current_ports=None, current_anchor=None):
     """生成一份可直接交给 Java 桥的外观 spec。
 
     current_ports 形如 [{label, at, x, y, dir, width}]，是当前外观里端口的位置。
+    current_anchor 形如 {"x","y","facing"}：保留模式必须沿用实时锚点，否则符号原点
+    会被重置为 (0,0)，父电路按实例端口算出的导线会整体错位。
     默认 preserve_port_positions=True：保留这些端口的相对坐标，只重画框和名称牌。
     """
     layout = _merge(DEFAULT_LAYOUT, options or {})
@@ -175,6 +177,12 @@ def auto_layout(pins, circuit, options=None, current_ports=None):
             width = max(min_width, _ceil_grid(max_x + margin_x - box_x, grid))
             height = _ceil_grid(max_y + margin_bottom + plate_h - box_y, grid)
             layout["strict_ports"] = False
+            if current_anchor:
+                layout["anchor"] = {
+                    "x": int(current_anchor.get("x", 0) or 0),
+                    "y": int(current_anchor.get("y", 0) or 0),
+                    "facing": current_anchor.get("facing", "east") or "east",
+                }
             return _spec(circuit, layout, box_x, box_y, width, height, ports, pins)
     rows = max(len(left), len(right), 1)
     show_width = label_opt.get("show_width", True)
@@ -210,6 +218,14 @@ def auto_layout(pins, circuit, options=None, current_ports=None):
     # 没有可保留的现有端口时只能均匀重排，必须让调用方把它当作“移动了端口”，
     # 从而返回父电路 impact，而不是误报“已保留”。
     layout["preserve_port_positions"] = False
+    # 均匀布局的符号坐标 0..width：锚点落在右边缘第一个输出口（与 Logisim 子电路符号一致），
+    # 这样实例端口偏移 = 端口坐标 - 锚点坐标，输入为负、输出为 0。
+    right_ports = [p for p in ports if p.get("side") == "right"]
+    layout["anchor"] = {
+        "x": width,
+        "y": int(right_ports[0]["y"]) if right_ports else _grid(margin_top, grid),
+        "facing": (layout.get("anchor") or {}).get("facing", "east") or "east",
+    }
     return _spec(circuit, layout, 0, 0, width, height, ports, pins)
 
 
@@ -256,6 +272,11 @@ def validate(spec, pins=None):
     seen = set()
     plate = layout.get("nameplate") or {}
     plate_h = int(plate.get("height", 20)) if plate.get("enabled", True) else 0
+    # 框体原点在布局坐标 (layout.x, layout.y)，端口坐标是相对锚点的符号坐标；
+    # 判边与名称牌都必须加上原点偏移，否则 preserve 模式（框体原点为负值）会全部误报。
+    box_x = int(layout.get("x", 0) or 0)
+    box_y = int(layout.get("y", 0) or 0)
+    strict = layout.get("strict_ports", spec.get("strict", True))
     for p in ports:
         x, y = int(p.get("x", 0)), int(p.get("y", 0))
         if x % grid or y % grid:
@@ -263,10 +284,10 @@ def validate(spec, pins=None):
         if (x, y) in seen:
             errors.append({"code": "E_PORT_OVERLAP", "message": f"端口坐标重复: ({x},{y})"})
         seen.add((x, y))
-        on_edge = x in (0, width) or y in (0, height)
-        if not on_edge and spec.get("strict", True):
+        on_edge = x in (box_x, box_x + width) or y in (box_y, box_y + height)
+        if not on_edge and strict:
             errors.append({"code": "E_PORT_OFF_EDGE", "message": f"端口 {p.get('pin')} 不在框边"})
-        if plate_h and height - plate_h <= y <= height:
+        if plate_h and box_y + height - plate_h <= y <= box_y + height:
             errors.append({"code": "E_PORT_IN_NAMEPLATE", "message": f"端口 {p.get('pin')} 落在名称牌内"})
     return errors
 

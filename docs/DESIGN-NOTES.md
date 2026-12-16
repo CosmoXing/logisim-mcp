@@ -7,7 +7,7 @@
 反面教材：早期版本遇到不认识的元件，`_ports()` 返回空字典。结果该元件从网表里消失，
 仿真照常给出一个看起来合理的答案。用户拿着这个答案去交作业，打开 Logisim 才发现是错的。
 
-现在：`netlist.py` 抛 `UnsupportedComponent`，带上元件名与坐标；`circ_audit` 返回 `verdict=unsupported`；
+现在：`netlist.py` 抛 `UnsupportedComponent`，带上元件名与坐标；`circ_audit` 返回 `verdict=partial`；
 `circ_build` 遇到位宽不一致直接拒绝并列出明细。
 
 代价：多写不少错误分支，且每加一个元件都要补齐支持清单。

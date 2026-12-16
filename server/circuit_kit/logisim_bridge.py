@@ -75,7 +75,25 @@ class Session:
         self._log_handle = None
 
     # ---------------------------------------------------------------- 启动/复用
+    def _drop_conn(self):
+        """关闭当前 socket/fh（不等待、不抛错），下一次请求再重连或重新拉起。"""
+        fh, sock = self._fh, self.sock
+        self._fh = None
+        self.sock = None
+        try:
+            if fh is not None:
+                fh.close()
+        except Exception:
+            pass
+        try:
+            if sock is not None:
+                sock.close()
+        except Exception:
+            pass
+
     def ensure(self, timeout=60):
+        if self.sock is not None and self._fh is not None:
+            return self
         if self._ping_existing():
             return self
         self._launch()
@@ -94,6 +112,8 @@ class Session:
         pid = info.get("pid")
         if pid and not _pid_alive(pid):
             return False
+        sock = fh = None
+        ok = False
         try:
             sock = socket.create_connection(("127.0.0.1", int(info["port"])), timeout=3)
             sock.settimeout(10)
@@ -105,12 +125,26 @@ class Session:
             if not line:
                 return False
             resp = json.loads(line.decode("utf-8"))
-            if not resp.get("ok"):
+            if not resp.get("ok") or resp.get("id") != 0:
                 return False
+            self._drop_conn()
             self.info, self.sock, self._fh = info, sock, fh
+            ok = True
             return True
         except (OSError, ValueError):
             return False
+        finally:
+            if not ok:
+                try:
+                    if fh is not None:
+                        fh.close()
+                except Exception:
+                    pass
+                try:
+                    if sock is not None:
+                        sock.close()
+                except Exception:
+                    pass
 
     def _launch(self):
         if not os.path.isfile(BRIDGE_JAR):
@@ -189,11 +223,26 @@ class Session:
             self._fh.write((json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8"))
             self._fh.flush()
             line = self._fh.readline()
+        except (socket.timeout, TimeoutError) as exc:
+            self._drop_conn()
+            raise BridgeError("E_BRIDGE_TIMEOUT",
+                              f"桥命令 {cmd} 超时（>{timeout}s），已断开连接待重连") from exc
         except OSError as exc:
+            self._drop_conn()
             raise BridgeError("E_BRIDGE_DOWN", f"桥连接中断: {exc}") from exc
         if not line:
+            self._drop_conn()
             raise BridgeError("E_BRIDGE_DOWN", "桥没有返回内容")
-        resp = json.loads(line.decode("utf-8"))
+        try:
+            resp = json.loads(line.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError) as exc:
+            self._drop_conn()
+            raise BridgeError("E_BRIDGE_PROTOCOL", f"桥返回非法 JSON: {exc}") from exc
+        # 校验响应 id：一次超时/错位后不能把上一条命令的响应当成本次结果
+        if resp.get("id") != req["id"]:
+            self._drop_conn()
+            raise BridgeError("E_BRIDGE_PROTOCOL",
+                              f"桥响应 id 不匹配（期望 {req['id']}，收到 {resp.get('id')}），已断开连接")
         if not resp.get("ok"):
             err = resp.get("error") or {}
             raise BridgeError(err.get("code", "E_INTERNAL"), err.get("message", "桥返回错误"),
@@ -202,15 +251,11 @@ class Session:
 
     def close(self, timeout=10):
         try:
-            if self._fh is not None:
+            if self._fh is not None and self.sock is not None:
                 self.send("close", {}, timeout=5)
         except Exception:
             pass
-        try:
-            if self.sock is not None:
-                self.sock.close()
-        except OSError:
-            pass
+        self._drop_conn()
         if self.proc is not None:
             try:
                 self.proc.wait(timeout=timeout)

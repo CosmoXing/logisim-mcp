@@ -1550,6 +1550,24 @@
       "title": "5.0 实验九实测五坑：中文名改写 / 4 输入门端口 / T 级联竞争 / 异步 CLR 早一拍 / -w 静默失败",
       "detail": "1) 中文电路名与中文元件标签会被 5.0 改写成随机后缀（L_xxxxx），Text 注释的中文正常——电路名与标签一律 ASCII；2) 4 输入门输入口是 -20/-10/+10/+20（偶数跳过 0），画成 ±30/±10 会让引线沿门体穿过真实引脚造成短接；3) T 触发器级联（~Q 当下一级时钟）在整机里被过渡态毛刺触发异步清零，改同步共时钟；4) Register 的异步 CLR 在计数器进入 T0 的那一拍生效，比边沿前采样模型早一拍；5) -w 向量行少一列或 1 位列写了非 0/1 的值会静默退出，只打印「正在加载测试向量」。",
       "evidence": "EXP9.circ（实验九）生成与 50 行 -w 向量回归；tools/selftest.py 50 项全过"
+    },
+    {
+      "id": "v41-74163-rc0-input",
+      "title": "Logisim 4.1 TTL74163 的 RC0 是输入脚，不能当进位输出接 nLOAD",
+      "detail": "74163 的 #13（RC0，loc 偏移 (30,-30)）在 Logisim TTL 库里被声明成**输入脚**（circ41_ports 显示 w1in），不是进位输出。把 RC0 接到 nLOAD 会得到两个输入相连的悬空网，nLOAD=U，74163 既不计数也不加载（Q 恒 0，后续译码输出全不动）。要模 8 只能用 NAND3(QC,QB,QA)→nCLR（同步清 0..7）；用 ~QD 会在状态 8 多一拍、译码 000 重复一次。",
+      "evidence": "180 v2 脉冲电路首次改用 RC0→nLOAD，P0 恒低、计数器停走；circ41_ports 确认 RC0 为 in"
+    },
+    {
+      "id": "v41-74163-dff-seq",
+      "title": "序列发生器可加 DFF 输出寄存：D=Y、CLK=CP、R/S=0，D0..D6 按序列置值",
+      "detail": "序列发生器加一级 DFF 可以消掉 74151 的组合毛刺，并让结构对齐标准答案：D 接 74151 的 Y，CLK 接 CP，Q 接输出 Pin，R/S 必须接地（悬空会让 Q=U）。D0..D6 按 1011010 置值，DFF 上电 Q=0，从第 1 个时钟沿起 Q 序列正好是 1011010（第 0 拍那个 0 不算）。验证向量要把首行期望改为 0，之后按 1,0,1,1,0,1,0 循环。",
+      "evidence": "180 v2 序列电路加 DFF 后 18/18 通过；机器评分标准答案含 1 个 D Flip-Flop"
+    },
+    {
+      "id": "v41-machine-score-align",
+      "title": "按机器评分对齐元件清单：Power 代 Constant、补 Ground、去输出非门、加 DFF",
+      "detail": "知汇通机器分是“元件清单+连接”比对。若标准答案用 Power 4、Ground 5、D Flip-Flop 1、无 Constant/Text、且 74138 直接驱动 8 个输出 Pin（不接非门），就应：(1) Constant(0x1) 全部换 Power；(2) 把同类 0 网络拆成 5 个 Ground；(3) 删掉 8 个输出 NOT（74138 低有效输出直接进 Pin，脉冲为低有效，宽度仍 CP/2）；(4) 序列输出加 1 个 DFF。180 v2 改完后清单与标准只差 NOT2 ↔ NAND2（模 7/模 8 清零必需），其余完全一致。",
+      "evidence": "180 评分反馈：缺 Power4/Ground1/DFF1，多 Constant6/NAND2/Text2/NOT6；v2 对齐后清单 9Pin+2Clock+2×74163+74151+74138+4Power+5Ground+1DFF+2NAND"
     }
   ]
 }

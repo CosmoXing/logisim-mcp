@@ -161,6 +161,7 @@ public final class BridgeServer {
       try {
         if (!Projects.getOpenProjects().isEmpty()) {
           writeState("ready");
+          startLivenessWatch();
           return;
         }
         Thread.sleep(300);
@@ -168,6 +169,28 @@ public final class BridgeServer {
         return;
       }
     }
+  }
+
+  /** 用户手动关掉 Logisim 窗口后，项目列表会变空；连续空 10s 就退出，避免留下孤儿 Java 进程。 */
+  private void startLivenessWatch() {
+    Thread t = new Thread(() -> {
+      int emptyStreak = 0;
+      while (!closing.get()) {
+        sleep(2000);
+        if (closing.get()) return;
+        if (Projects.getOpenProjects().isEmpty()) {
+          emptyStreak++;
+          if (emptyStreak >= 5) {
+            log("所有项目已关闭，桥进程退出");
+            System.exit(0);
+          }
+        } else {
+          emptyStreak = 0;
+        }
+      }
+    }, "logisim-bridge-liveness");
+    t.setDaemon(true);
+    t.start();
   }
 
   private void writeState(String state) {

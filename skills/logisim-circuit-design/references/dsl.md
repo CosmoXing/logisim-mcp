@@ -67,8 +67,8 @@
 | `DECODER3` | 3-8 译码器（`select` 可改，默认 3） | `sel` 输入（n 位）、`en` 输入、`out0`~`out{2^n-1}` 输出 |
 | `REGISTER` | 寄存器（`width` 默认 4，异步 `clr`） | `D`(0,30) `en`(0,50) `clk`(0,70) `clr`(30,90) `Q`(60,30) |
 | `ADDER` | 加法器（`width` 默认 4） | `A`(-40,-10) `B`(-40,10) `S`(0,0) `Cin`(-20,-20) `Cout`(-20,20)；loc = S |
-| `MUX` | 二选一数据选择器（`width` 默认 4，`select` 默认 1） | `in0`(-30,-10) `in1`(-30,10) `sel`(-20,20) `out`(0,0) |
-| `ROM` | 标准 ROM（`addrWidth` 默认 3、`dataWidth` 默认 4、`contents` 写 `addr/data: a d` + 值列表） | `A`(0,10) `Q`(240,60) |
+| `MUX` | 多路选择器（`width` 默认 4，`select` 默认 1 → 2^n 路 `in0..inN`；`sel` 位宽 = select） | `select=1`: `in0`(-30,-10) `in1`(-30,10) `sel`(-20,20) `out`(0,0) |
+| `ROM` | 标准 ROM（`addrWidth` 默认 3、`dataWidth` 默认 4、`contents` 写多行 `addr/data: a d` + 每行十六进制值；换行/特殊字符自动转义） | `A`(0,10) `Q`(240,60) |
 | `TEXT` | 文字注释（`text`/`size`/`bold`），无端口、不参与电气连接 | 无 |
 | `COUNTER` 系列 | 暂未内置：3 位同步计数用 3 个 `TFF`（T0=1、T1=Q0、T2=Q0·Q1）即可 | — |
 | `SEG7` | 7 段数码管（`decimalPoint=false`） | `a`~`g` 输入，各 1 位；`label` 可选 |

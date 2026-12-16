@@ -42,6 +42,10 @@ def _body(lf):
         return netlist.decoder_body(netlist.decoder_select(attrs), attrs.get("facing", "east"))
     if k == "Comparator":
         return netlist.COMPARATOR_BODY
+    if k == "Adder":
+        return netlist.ADDER_BODY
+    if k == "ROM":
+        return netlist.rom_body(int(attrs.get("addrWidth", 3)), int(attrs.get("dataWidth", 4)))
     if k == "Clock":
         return (5, -15, 35, 15)
     if k == "LED":

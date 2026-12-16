@@ -3,7 +3,7 @@
 真引擎校验层：把 4.0 的 jar 放进 classpath，直接 `new Loader()` 加载 .circ，
 打印加载错误、电路清单、每个元件的真实端口坐标与包围盒。
 
-4.0 与 4.1 的差异（实测 D:/logisim4.0，2025-09-07 构建）：
+4.0 与 4.1 的差异（实测 4.0 内核，2025-09-07 构建）：
   - 文件头 source="4.0.0"
   - 库索引 Wiring0 / Gates1 / Memory2 / I/O3 / Base4（4.1 是 Memory5 / I/O6 / Base9）
   - <toolbar> / <mappings> 里的 <tool> 必须带 lib 属性，否则加载报「在库中找不到工具」
@@ -12,7 +12,7 @@
 
 依赖：java + 4.0 的 all.jar（jpackage 安装包里的 app/logisim-evolution-4.0.0-all.jar）。
 定位顺序：LOGISIM40_JAR > logisim.local.json 的 logisim40_jar > LOGISIM_JAR(4.0) >
-          D:/logisim4.0/app/ > 常见安装位置。
+          用户目录 / Program Files / LOCALAPPDATA / <plugin>/runtime 等常见安装位置。
 
 4.0 自带运行时是 Java 21，探针用 `javac --release 21` 编译。
 """
@@ -46,12 +46,16 @@ def find_jar40() -> str:
                  os.environ.get("LOGISIM_JAR", "").strip()):
         if cand and os.path.isfile(cand) and "4.0" in os.path.basename(cand):
             return cand
+    home = os.path.expanduser("~")
+    prog = os.environ.get("ProgramFiles", "C:/Program Files")
+    local = os.environ.get("LOCALAPPDATA", "")
     roots = [
-        "D:/logisim4.0/app",
-        "C:/logisim4.0/app",
-        os.path.join(os.path.expanduser("~"), "logisim4.0", "app"),
-        os.path.join(os.environ.get("ProgramFiles", "C:/Program Files"), "logisim-evolution", "app"),
-        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "logisim-evolution", "app"),
+        os.path.join(home, "logisim4.0", "app"),
+        os.path.join(prog, "logisim4.0", "app"),
+        os.path.join(prog, "logisim-evolution", "app"),
+        os.path.join(local, "logisim4.0", "app"),
+        os.path.join(local, "Programs", "logisim-evolution", "app"),
+        os.path.join(PLUGIN_ROOT, "runtime"),
         PLUGIN_ROOT,
     ]
     for root in roots:
@@ -104,7 +108,7 @@ def _run(probe: str, args, timeout: int = 120) -> str:
     if not jar:
         raise RuntimeError(
             "未找到 Logisim 4.0 内核 jar：设 LOGISIM40_JAR，"
-            "或在 logisim.local.json 写 \"logisim40_jar\"，或安装到 D:/logisim4.0/app/")
+            "或在 logisim.local.json 写 \"logisim40_jar\"，或放到系统常见安装目录 / <plugin>/runtime/")
     _compile(jar)
     java = os.environ.get("JAVA_BIN") or "java"
     cp = jar + os.pathsep + BUILD_DIR

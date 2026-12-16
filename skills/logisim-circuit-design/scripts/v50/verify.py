@@ -23,9 +23,15 @@ import sys
 
 CANDIDATES = [
     os.environ.get("LOGISIM_JAR", ""),
-    r"D:/app/logisim-evolution-*-all.jar",
-    os.path.expanduser("~/logisim*/logisim-evolution-*-all.jar"),
+    os.environ.get("LOGISIM50_JAR", ""),
+    os.environ.get("LOGISIM41_JAR", ""),
+    os.environ.get("LOGISIM40_JAR", ""),
+    os.environ.get("LOGISIM39_JAR", ""),
+    os.path.expanduser("~/logisim*/app/logisim-evolution-*-all.jar"),
+    os.path.expanduser("~/.logisim/logisim-evolution-*-all.jar"),
     os.path.expanduser("~/Downloads/logisim-evolution-*-all.jar"),
+    os.path.join(os.environ.get("ProgramFiles", "C:/Program Files"),
+                 "logisim-evolution", "app", "logisim-evolution-*-all.jar"),
 ]
 
 

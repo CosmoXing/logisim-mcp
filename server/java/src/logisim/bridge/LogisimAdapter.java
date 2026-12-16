@@ -388,7 +388,9 @@ public final class LogisimAdapter {
     Object loader = file.getLoader();
     java.lang.reflect.Method strMethod = null;
     java.lang.reflect.Method fileMethod = null;
-    for (java.lang.reflect.Method m : LogisimFile.class.getMethods()) {
+    // 4.1 的 write(OutputStream, LibraryLoader, String) 是包级私有，getMethods() 看不到；
+    // 用 getDeclaredMethods() + setAccessible(true)，同时兼容 5.0 的 public File 重载。
+    for (java.lang.reflect.Method m : LogisimFile.class.getDeclaredMethods()) {
       if (!"write".equals(m.getName())) continue;
       Class<?>[] p = m.getParameterTypes();
       if (p.length != 3 || p[0] != OutputStream.class || !p[1].isInstance(loader)) continue;
@@ -398,6 +400,11 @@ public final class LogisimAdapter {
     java.lang.reflect.Method method = strMethod != null ? strMethod : fileMethod;
     if (method == null) {
       throw new NoSuchMethodException("LogisimFile.write(OutputStream, LibraryLoader, String|File)");
+    }
+    try {
+      method.setAccessible(true);
+    } catch (RuntimeException e) {
+      throw new BridgeException("E_SAVE_IO", "无法访问 LogisimFile.write：" + e, "", null);
     }
     Object target = method.getParameterTypes()[2] == String.class ? dest.getAbsolutePath() : dest;
     try {

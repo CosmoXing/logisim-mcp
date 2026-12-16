@@ -5,7 +5,7 @@
     res = run("2.3.circ", "mul", "a[8] b[8] q[8] <set> <seq>", rows)
     ok, bad, txt = res          # ok/bad 为 None 表示向量根本没被执行
 
-JAR 自动探测顺序：LOGISIM_JAR 环境变量 → D:/app/ → C:/Program Files/ → PATH。
+JAR 自动探测顺序：LOGISIM_JAR / 各版本环境变量 → 用户目录与系统常见安装位置 → PATH。
 """
 import os
 import re
@@ -14,17 +14,25 @@ import subprocess
 
 
 def find_jar():
-    env = os.environ.get("LOGISIM_JAR")
-    if env and os.path.exists(env):
-        return env
-    for base in ("D:/app", "D:/", "C:/app"):
-        if os.path.isdir(base):
-            hits = sorted(f for f in os.listdir(base)
-                          if f.lower().startswith("logisim") and f.endswith(".jar"))
+    for key in ("LOGISIM_JAR", "LOGISIM50_JAR", "LOGISIM41_JAR", "LOGISIM40_JAR", "LOGISIM39_JAR"):
+        env = os.environ.get(key)
+        if env and os.path.exists(env):
+            return env
+    home = os.path.expanduser("~")
+    prog = os.environ.get("ProgramFiles", "C:/Program Files")
+    roots = [home, os.path.join(home, ".logisim"),
+             os.path.join(prog, "logisim-evolution", "app"),
+             os.environ.get("LOCALAPPDATA", "")]
+    for base in roots:
+        if base and os.path.isdir(base):
+            try:
+                hits = sorted(f for f in os.listdir(base)
+                              if f.lower().startswith("logisim-evolution-") and f.endswith("-all.jar"))
+            except OSError:
+                hits = []
             if hits:
                 return os.path.join(base, hits[-1])
-    p = shutil.which("logisim") or shutil.which("logisim-evolution")
-    return p
+    return shutil.which("logisim") or shutil.which("logisim-evolution")
 
 
 def run(circ_file, circ_name, header, rows, timeout=300, jar=None):

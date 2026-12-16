@@ -80,7 +80,8 @@ def describe(component=None, select=None, width=None):
     if not component:
         return table
     raw = str(component).strip()
-    key = re.sub(r"[\s_\-]+", "", raw.lower())
+    # 兼容 "and[2]" 与 "and2" 两种写法：方括号也是分隔符
+    key = re.sub(r"[\s_\-\[\]\(\)]+", "", raw.lower())
 
     def trailing(default=None):
         m = re.search(r"(\d+)$", key)

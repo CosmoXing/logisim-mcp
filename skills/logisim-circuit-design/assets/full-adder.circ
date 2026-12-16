@@ -29,22 +29,22 @@
     <comp lib="1" loc="(340,200)" name="AND Gate"><a name="inputs" val="2"/></comp>
     <comp lib="1" loc="(500,240)" name="AND Gate"><a name="inputs" val="2"/></comp>
     <comp lib="1" loc="(600,220)" name="OR Gate"><a name="inputs" val="2"/></comp>
-    <wire from="(120,60)" to="(310,60)"/>
+    <wire from="(120,60)" to="(280,60)"/>
     <wire from="(220,60)" to="(220,180)"/>
-    <wire from="(220,180)" to="(330,180)"/>
-    <wire from="(120,100)" to="(310,100)"/>
+    <wire from="(220,180)" to="(290,180)"/>
+    <wire from="(120,100)" to="(280,100)"/>
     <wire from="(180,100)" to="(180,220)"/>
-    <wire from="(180,220)" to="(330,220)"/>
+    <wire from="(180,220)" to="(290,220)"/>
     <wire from="(120,140)" to="(150,140)"/>
     <wire from="(150,140)" to="(150,120)"/>
-    <wire from="(150,120)" to="(490,120)"/>
+    <wire from="(150,120)" to="(440,120)"/>
     <wire from="(420,120)" to="(420,260)"/>
-    <wire from="(420,260)" to="(490,260)"/>
-    <wire from="(340,80)" to="(490,80)"/>
+    <wire from="(420,260)" to="(450,260)"/>
+    <wire from="(340,80)" to="(440,80)"/>
     <wire from="(400,80)" to="(400,220)"/>
-    <wire from="(400,220)" to="(490,220)"/>
-    <wire from="(340,200)" to="(590,200)"/>
-    <wire from="(500,240)" to="(590,240)"/>
+    <wire from="(400,220)" to="(450,220)"/>
+    <wire from="(340,200)" to="(550,200)"/>
+    <wire from="(500,240)" to="(550,240)"/>
     <wire from="(500,100)" to="(680,100)"/>
     <wire from="(600,220)" to="(680,220)"/>
   </circuit>

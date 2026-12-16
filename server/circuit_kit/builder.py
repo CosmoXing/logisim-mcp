@@ -17,6 +17,8 @@
 
 from . import geometry, router, vprofile
 
+import os
+
 GATE_TYPES = {"AND", "OR", "NAND", "NOR", "XOR", "XNOR", "NOT"}
 SPECIAL = {"DFF", "TFF", "SPLITTER4", "SPLITTER4W", "SPLITTER3", "CLOCK", "LED", "DISPLAY", "SEG7",
            "GROUND", "CONST", "DECODER3",
@@ -85,7 +87,10 @@ def _port_width(port, comp, child_pins, pin_width=1):
     if t == "ADDER":
         return int(comp.get("width", 4)) if port in ("A", "B", "S") else 1
     if t == "MUX":
-        return int(comp.get("width", 4)) if port in ("in0", "in1", "out") else 1
+        sel = max(1, int(comp.get("select", 1)))
+        if port == "sel":
+            return sel
+        return int(comp.get("width", 4)) if (port == "out" or port.startswith("in")) else 1
     if t == "ROM":
         return int(comp.get("dataWidth", 4)) if port == "Q" else int(comp.get("addrWidth", 3))
     for p in child_pins:
@@ -248,7 +253,7 @@ def build(spec, write=True):
         cache = {}
         depths = {}
         for comp in comps:
-            if comp["_type"] in GATE_TYPES or comp["_type"] in ("DFF", "TFF", "ADDER", "MUX"):
+            if comp["_type"] in GATE_TYPES or comp["_type"] in ("DFF", "TFF", "ADDER", "MUX", "ROM"):
                 depths[comp["id"]] = _depth_of(comp["id"], by_id, nets, cache)
             elif comp["_type"] == "REGISTER":
                 depths[comp["id"]] = 0      # 寄存器是状态源，固定放第 0 列
@@ -266,11 +271,11 @@ def build(spec, write=True):
                 occupied.add((comp["_x"], comp["_y"]))
                 continue
             t = comp["_type"]
-            if t in GATE_TYPES or t in ("DFF", "TFF", "ADDER", "MUX", "REGISTER"):
+            if t in GATE_TYPES or t in ("DFF", "TFF", "ADDER", "MUX", "REGISTER", "ROM"):
                 d = depths[comp["id"]]
                 x = 340 + col * d
                 key = ("col", d)
-                step = 110
+                step = 240 if t == "ROM" else 110
             elif t == "CLOCK":
                 x = 200
                 key = ("col", -1)
@@ -318,7 +323,7 @@ def build(spec, write=True):
             elif t == "CLOCK":
                 comp["_ports"] = {"p": b.clock(loc)}
             elif t == "LED":
-                comp["_ports"] = {"p": b.led(loc)}
+                comp["_ports"] = {"p": b.led(loc, comp.get("label") or "")}
             elif t == "DISPLAY":
                 comp["_ports"] = {"p": b.display(loc, comp.get("label") or comp["id"])}
             elif t == "SEG7":
@@ -388,6 +393,12 @@ def build(spec, write=True):
     text = router.project(boards)
     out = spec.get("file")
     if write and out:
-        with open(out, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
+        try:
+            parent = os.path.dirname(os.path.abspath(out))
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(out, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        except OSError as exc:
+            raise BuildError(f"写入 {out} 失败：{exc}") from exc
     return text, stats
